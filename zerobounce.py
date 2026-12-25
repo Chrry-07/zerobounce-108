@@ -179,12 +179,32 @@ def main():
                             gap_km_removed=int(((base > GAP_MIN).sum()-(new > GAP_MIN).sum())*2),
                             avg_min_saved=round(float((base-new).mean()), 2)))
                     up = pd.DataFrame(ups, columns=["hospital","tier","gap_km_removed","avg_min_saved"])
+                    # Track DHH Jajpur what-if curve for the interactive map toggle
+                    jajpur_rows = [j for j in range(len(tiers)) if "district headquarters hospital, jajpur" in hos["name"][j].lower()]
+                    if jajpur_rows:
+                        jj = jajpur_rows[0]
+                        jj_new = np.minimum(base, p2h[:, jj] + DOOR["L2"][1] + (1 - 0.92) * second[jj])
+                        maps["night_jajpur_upgrade"] = [
+                            dict(
+                                lat=pts.lat[i], lon=pts.lon[i], km=float(pts.km_marker[i]),
+                                near=html.escape(hos["name"][choice["nearest"][i]]), nm=round(float(et[i, choice["nearest"][i]])),
+                                zb=html.escape(hos["name"][jj] if jj_new[i] < base[i] else hos["name"][choice["zerobounce"][i]]),
+                                zm=round(float(jj_new[i])),
+                            )
+                            for i in range(n)
+                        ]
                     up = up.sort_values(["gap_km_removed","avg_min_saved"], ascending=False).head(10)
                     up.to_csv(OUT/"what_if_upgrades.csv", index=False)
                     sens = stress(p2h, choice, second, door, prior, sev, np.random.default_rng(42))
                     sens.to_csv(OUT/"stress_test.csv", index=False)
     s = pd.DataFrame(summary); s.to_csv(OUT/"summary.csv", index=False)
-    (OUT/"gap_map.html").write_text(MAP.replace("__DATA__", json.dumps(maps)), encoding="utf-8")
+    hosp_json = [
+        dict(name=html.escape(str(r["name"])), lat=float(r["lat"]), lon=float(r["lon"]),
+             tier=str(r["tier"]), verified=str(r.get("verified", "no")))
+        for _, r in hos.iterrows()
+    ]
+    map_html = MAP.replace("__DATA__", json.dumps(maps)).replace("__HOSPITALS__", json.dumps(hosp_json))
+    (OUT / "gap_map.html").write_text(map_html, encoding="utf-8")
     print("\nFacilities by tier:", hos.tier.value_counts().to_dict())
     print("\nMODEL ESTIMATES (assumption-based, not field results)\n", s.T.to_string())
     print("\nNIGHT UPGRADES\n", up.to_string(index=False))
@@ -192,18 +212,85 @@ def main():
     bad = int((hos.verified.astype(str).str.lower().ne("yes") & hos.tier.isin(["L1","L2"])).sum())
     if bad: print(f"\nWARNING: {bad} L1/L2 hubs are UNVERIFIED. Check data/hubs.csv before quoting numbers.")
 
-MAP = """<!doctype html><meta charset="utf-8"><title>NH-16 gap map (simulation)</title>
+MAP = """<!doctype html><meta charset="utf-8"><title>ZeroBounce-108 | NH-16 Gap Map & Live Router</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-<style>body{margin:0;font-family:sans-serif}#m{height:100vh}#p{position:fixed;top:10px;right:10px;z-index:999;background:#fff;color:#111;padding:10px;border-radius:8px}</style>
-<div id="m"></div><div id="p"><b>Severe trauma, modelled minutes from pickup</b><br>
-<button onclick="show('day')">Day</button> <button onclick="show('night')">Night</button> <span id="s">day</span><br>
-Green up to 45, orange up to 60, red over 60</div>
+<style>
+  body{margin:0;font-family:system-ui,-apple-system,sans-serif}
+  #m{height:100vh}
+  #p{position:fixed;top:12px;right:12px;z-index:999;background:rgba(17,24,39,.94);color:#f9fafb;
+     padding:14px;border-radius:10px;width:305px;font-size:12px;box-shadow:0 8px 24px rgba(0,0,0,.35)}
+  #p h3{margin:0 0 6px;font-size:15px}
+  .row{display:flex;gap:6px;margin:8px 0}
+  button{flex:1;padding:6px 8px;border:0;border-radius:6px;cursor:pointer;font-weight:600;font-size:11px;background:#374151;color:#fff}
+  button.active{background:#2563eb}
+  .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px}
+  #routeBox{margin-top:8px;padding:8px;background:#1f2937;border-radius:6px;line-height:1.5}
+</style>
+<div id="m"></div>
+<div id="p">
+  <h3>ZeroBounce-108: NH-16 Gap Map</h3>
+  <div style="color:#d1d5db">Severe trauma modelled time to definitive care</div>
+  <div class="row">
+    <button id="b-day" class="active" onclick="show('day')">Day</button>
+    <button id="b-night" onclick="show('night')">Night</button>
+    <button id="b-up" onclick="show('night_jajpur_upgrade')">What-If: Jajpur DH</button>
+  </div>
+  <div style="line-height:1.7">
+    <div><span class="dot" style="background:#16a34a"></span>&le;45 min &nbsp;<span class="dot" style="background:#f59e0b"></span>45-60 min &nbsp;<span class="dot" style="background:#dc2626"></span>&gt;60 min gap</div>
+    <div><span class="dot" style="background:#2563eb"></span>L1 &nbsp;<span class="dot" style="background:#0d9488"></span>L2 &nbsp;<span class="dot" style="background:#a855f7"></span>DH &nbsp;<span class="dot" style="background:#9ca3af"></span>CHC/PHC/H</div>
+  </div>
+  <div id="routeBox"><b>Click anywhere along NH-16</b> to run live <code>/api/route</code> comparison (when FastAPI is running).</div>
+</div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script>const D=__DATA__,map=L.map('m').setView([20.6,86.05],9),g=L.layerGroup().addTo(map);
+<script>
+const D=__DATA__, H=__HOSPITALS__;
+const map=L.map('m').setView([20.62,86.05],9);
+const g=L.layerGroup().addTo(map), routeLayer=L.layerGroup().addTo(map);
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'&copy; OpenStreetMap contributors'}).addTo(map);
-function show(k){g.clearLayers();document.getElementById('s').textContent=k;D[k].forEach(p=>L.circleMarker([p.lat,p.lon],
-{radius:6,color:p.zm<=45?'green':p.zm<=60?'orange':'red',fillOpacity:.8}).bindPopup(
-`km ${p.km}<br><b>Nearest:</b> ${p.near} (${p.nm} min)<br><b>ZeroBounce:</b> ${p.zb} (${p.zm} min)`).addTo(g))}
-show('day')</script>"""
+
+const hCol={L1:'#2563eb',L2:'#0d9488',DH:'#a855f7',CHC:'#9ca3af',PHC:'#6b7280',H:'#9ca3af'};
+H.forEach(h=>{
+  const major=(h.tier==='L1'||h.tier==='L2'||h.tier==='DH');
+  L.circleMarker([h.lat,h.lon],{radius:major?8:4.5,color:'#fff',weight:1.5,fillColor:hCol[h.tier]||'#6b7280',fillOpacity:.95})
+   .bindPopup(`<b>${h.name}</b><br>Tier: <b>${h.tier}</b> | Verified: <b>${h.verified}</b>`).addTo(map);
+});
+
+let currentShift='day';
+function show(k){
+  if(!D[k]) return;
+  currentShift=(k==='day')?'day':'night';
+  ['b-day','b-night','b-up'].forEach(id=>document.getElementById(id).classList.remove('active'));
+  document.getElementById(k==='day'?'b-day':k==='night'?'b-night':'b-up').classList.add('active');
+  g.clearLayers();
+  D[k].forEach(p=>L.circleMarker([p.lat,p.lon],{
+    radius:5.5,color:p.zm<=45?'#16a34a':p.zm<=60?'#f59e0b':'#dc2626',fillOpacity:.8,weight:1
+  }).bindPopup(`<b>NH-16 km ${p.km}</b><br><b>Nearest:</b> ${p.near} (${p.nm} min)<br><b>ZeroBounce:</b> ${p.zb} (${p.zm} min)`).addTo(g));
+}
+
+map.on('click', async e=>{
+  const box=document.getElementById('routeBox');
+  box.innerHTML='Querying <code>POST /api/route</code>...';
+  try{
+    const res=await fetch('/api/route',{
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({lat:e.latlng.lat,lon:e.latlng.lng,severity:'severe',shift:currentShift})
+    });
+    const d=await res.json();
+    if(!res.ok){ box.innerHTML=`<span style="color:#fca5a5">${d.detail||'Outside corridor'}</span>`; return; }
+    routeLayer.clearLayers();
+    const rec=d.recommendation, near=d.baselines.nearest_hospital;
+    L.circleMarker([e.latlng.lat,e.latlng.lng],{radius:7,color:'#ef4444',fillColor:'#fff',weight:3}).addTo(routeLayer);
+    L.polyline([[e.latlng.lat,e.latlng.lng],[near.lat,near.lon]],{color:'#f87171',dashArray:'6,6',weight:2.5}).addTo(routeLayer);
+    L.polyline([[e.latlng.lat,e.latlng.lng],[rec.lat,rec.lon]],{color:'#34d399',weight:4}).addTo(routeLayer);
+    box.innerHTML=`<b>km ${d.snapped_corridor_km} (${d.shift}, severe)</b><br>`+
+      `Nearest: ${near.name} (${near.tier}) &rarr; <b>${near.expected_definitive_min} min</b><br>`+
+      `ZeroBounce: <b>${rec.name} (${rec.tier})</b> &rarr; <b>${rec.expected_definitive_min} min</b><br>`+
+      `Saved: <b style="color:#34d399">${d.minutes_saved_vs_nearest} min</b> | ${rec.status_note}`;
+  }catch(_){
+    box.innerHTML='Run <code>uvicorn api:app</code> and open <code>http://127.0.0.1:8000/maps/gap_map.html</code> for live click-to-route.';
+  }
+});
+show('day');
+</script>"""
 
 if __name__ == "__main__": main()
