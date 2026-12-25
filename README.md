@@ -68,11 +68,11 @@ All data sources and libraries are free and open-source (**₹0 software BOM**):
 * **Software Stack:** Python 3.11, NumPy, Pandas, Requests, FastAPI, Uvicorn, Pydantic, and Leaflet.js (`requirements.txt`).
 
 ## 6. Results, Modelled Estimates & Where It Fails
-> **Honesty & Simulation Notice:** All timing numbers below are **simulation estimates** combining real OSRM road travel times with team-selected capability priors All timing numbers below are simulation estimates combining real OSRM road travel times with team-chosen capability priors — not measured facility rates or clinical field-trial results. Triage thresholds in triage.py are unvalidated prototype rules. — not clinical field-trial results. Triage thresholds in `triage.py` are unvalidated prototype rules.
+> **Honesty & Simulation Notice:** All timing numbers below are **simulation estimates** combining real OSRM road travel times with **team-chosen capability priors** — not measured facility readiness rates or clinical field-trial results. Triage thresholds in `triage.py` are unvalidated prototype rules.
 
 ### Automated Verification
-* `python test_triage.py`: **4/4 unit tests passing** (0.024s).
-* API safety tests verified: out-of-corridor coordinates (e.g., Delhi, 1249.1 km from NH-16) rejected with HTTP `400`; live heartbeat decay (`age_now`) and non-L1/L2 `"ready"` safety cap verified.
+* `python test_triage.py`: **4/4 unit tests passing**.
+* API safety guards verified: out-of-corridor coordinates (e.g., Delhi, 1249.1 km from NH-16) rejected with HTTP `400`; live heartbeat aging (`age_now`), non-L1/L2 `"ready"` safety cap, `"partial"` hub downgrade to `DH` on non-mild trauma, and `call_ahead_flag` (`confidence < 0.5`) verified.
 
 ### Proof 1: NH-16 Corridor Sweep (83 points × 56 facilities, `outputs/summary.csv`)
 | Shift & Severity | Nearest Building Median (Gap >60m) | Nearest Trauma L1/L2 Median (Gap >60m) | ZeroBounce-108 Median (Gap >60m) |
@@ -89,21 +89,22 @@ All data sources and libraries are free and open-source (**₹0 software BOM**):
 ### Proof 3: Stress Test & Break-Even Failure Point (Night Severe, 300 Monte Carlo runs, `outputs/stress_test.csv`)
 | Report Error | Report Age | True Status Half-Life | Nearest Mean | Nearest Trauma Mean | ZeroBounce Mean | % Worse Than Nearest Trauma |
 | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| 0% | 1 h | 24 h | 108.6 min | 58.6 min | **42.9 min** | **0.6%** |
-| 0% | 1 h | 3 h | 109.1 min | 58.1 min | **48.4 min** | 5.6% |
-| 10% | 1 h | 3 h | 108.6 min | 59.0 min | 58.0 min | 19.4% |
-| **20%** | **1 h** | **3 h** | 108.2 min | **58.9 min** | **66.4 min** | **31.8% (Failure)** |
-| 20% | 24 h | 24 h | 108.6 min | 57.2 min | **55.9 min** | **1.2% (Decay recovery)** |
-| **40%** | **1 h** | **3 h** | 108.6 min | **59.6 min** | **80.3 min** | **46.9% (Failure)** |
-| 40% | 24 h | 24 h | 108.7 min | 57.9 min | **56.3 min** | **1.0% (Decay recovery)** |
+| 0% | 1 h | 24 h | 108.6 min | 58.7 min | **42.9 min** | **0.6%** |
+| 0% | 1 h | 3 h | 109.1 min | 58.3 min | **48.3 min** | 5.7% |
+| 10% | 1 h | 3 h | 108.6 min | 59.2 min | 58.0 min | 19.3% |
+| **20%** | **6 h** | **24 h** | 108.4 min | **58.3 min** | **59.0 min** | **18.2% (Failure)** |
+| **20%** | **1 h** | **3 h** | 108.2 min | **59.1 min** | **66.3 min** | **31.6% (Failure)** |
+| 20% | 24 h | 24 h | 108.6 min | 57.5 min | **55.9 min** | **1.3% (Decay recovery)** |
+| **40%** | **1 h** | **3 h** | 108.6 min | **59.8 min** | **80.1 min** | **46.7% (Failure)** |
+| 40% | 24 h | 24 h | 108.7 min | 58.1 min | **56.3 min** | **1.2% (Decay recovery)** |
 
 ### Where It Fails & Known Limitations
-1. **Fresh corrupted reports beat ZeroBounce:** When live hospital self-reports have **≥20% error** and are **1–6 hours old**, high confidence `c` causes ZeroBounce to underperform static `nearest_trauma` routing (18%–47% worse). Once reports age to 24 hours, exponential decay automatically blends back toward team-chosen priors and recovers performance to 1.0%–1.2% worse.
+1. **Fresh corrupted reports beat ZeroBounce:** When live hospital self-reports have **≥20% error** and are **1–6 hours old**, high confidence `c` causes ZeroBounce to underperform static `nearest_trauma` routing (**18.2%–46.7% worse**). Once reports age to 24 hours, exponential decay blends back toward **team-chosen priors** and recovers performance to **1.2%–1.3% worse**.
 2. **Backup L1 transfer assumption:** Precomputed secondary transfer time (`back`) assumes the nearest *other* L1 hub is available even if that backup L1 has also reported `DOWN`.
 3. **Coarse `"DOWN"` status flag:** Marking a facility `DOWN` (e.g., CT scanner unavailable) penalizes mild trauma cases as well, even when mild injuries do not require CT imaging.
-4. **Upgrade simulation prior:** The What-If upgrade ranking models an upgraded district trauma unit at **92%** night readiness, higher than ordinary unverified L2 night priors (65%).
-5. **Partial hub verification & rural data limits:** Two of the four core L1/L2 hubs (`SCB Medical College Cuttack` and `Capital Hospital Bhubaneswar`) remain marked `partial` pending on-site night-shift verification; real rural deployments require SMS fallback when mobile data drops.
-6. **Free-flow travel times & duplicated config:** OSRM durations do not capture monsoon flooding, dense fog, night visibility slowdowns, or highway traffic jams. Model constants are currently mirrored between `zerobounce.py` and `api.py` and should be unified into a single config module before production deployment.
+4. **Upgrade simulation prior:** The What-If upgrade ranking models an upgraded district trauma unit at **92%** night readiness, higher than ordinary L2 night priors (65%).
+5. **Partial hub verification & benchmark split:** `Capital Hospital Bhubaneswar` remains marked `partial` (stabilisation only; no confirmed neurosurgery/neuro ICU). In live routing (`api.py`), partially verified facilities are downgraded to `DH` capability for non-mild trauma and excluded for `head`/`major` triage; the static corridor benchmark (`zerobounce.py`) still models Capital Hospital at baseline `L2` prior. Real rural deployments also require SMS fallback when mobile data drops.
+6. **Free-flow travel times & duplicated config:** OSRM durations do not capture monsoon flooding, dense fog, night visibility slowdowns, or highway traffic jams. Model constants are currently mirrored between `zerobounce.py` and `api.py` and should be unified into a single config module before pilot deployment.
 
 ## 7. Demo and Pitch Links
 * **Demo Video (≤2 min):** `[PASTE PUBLIC GOOGLE DRIVE LINK HERE]`
