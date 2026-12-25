@@ -167,9 +167,10 @@
     (function () {
       "use strict";
 
-      const API_BASE = location.protocol === "file:" ? "http://127.0.0.1:8000" : "";
+      const API_BASE = (location.protocol === "file:" || location.port === "5500" || location.port === "5501") ? "http://127.0.0.1:8000" : "";
+      const API_DISPLAY = API_BASE || location.origin;
       const gapMapNav = document.querySelector('a[href$="/maps/gap_map.html"]');
-      if (gapMapNav && location.protocol !== "file:") gapMapNav.setAttribute("href", "/maps/gap_map.html");
+      if (gapMapNav) gapMapNav.setAttribute("href", (API_BASE || "") + "/maps/gap_map.html");
       const DEFAULT_CRASH = { lat: 20.5617, lon: 85.9859 };
 
       const VITAL_DEFS = [
@@ -1042,7 +1043,7 @@
           state.hospitals = Array.isArray(data.hospitals) ? data.hospitals : [];
           drawAllHospitals();
         } catch (err) {
-          showApiError("Dispatch backend unreachable at " + API_BASE + ". Ensure the server is running.");
+          showApiError("Dispatch backend unreachable at " + API_DISPLAY + ". Ensure the server is running.");
         }
       }
 
@@ -1085,9 +1086,9 @@
           renderPlan(data);
         } catch (err) {
           if (mySeq !== state.routeSeq) return;
-          showApiError("Dispatch backend unreachable at " + API_BASE + ". Check that the server is running.");
+          showApiError("Dispatch backend unreachable at " + API_DISPLAY + ". Check that the server is running.");
           recContent.replaceChildren(
-            el("div", "empty-rec", "Unable to reach dispatch server at " + API_BASE + ".")
+            el("div", "empty-rec", "Unable to reach dispatch server at " + API_DISPLAY + ".")
           );
         } finally {
           if (mySeq === state.routeSeq) findBtn.disabled = false;

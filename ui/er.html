@@ -59,9 +59,10 @@
     (function () {
       "use strict";
 
-      const API_BASE = location.protocol === "file:" ? "http://127.0.0.1:8000" : "";
+      const API_BASE = (location.protocol === "file:" || location.port === "5500" || location.port === "5501") ? "http://127.0.0.1:8000" : "";
+      const API_DISPLAY = API_BASE || location.origin;
       const gapMapNav = document.querySelector('a[href$="/maps/gap_map.html"]');
-      if (gapMapNav && location.protocol !== "file:") gapMapNav.setAttribute("href", "/maps/gap_map.html");
+      if (gapMapNav) gapMapNav.setAttribute("href", (API_BASE || "") + "/maps/gap_map.html");
 
       const erRoot = document.getElementById("erRoot");
       const apiBanner = document.getElementById("apiBanner");
@@ -448,7 +449,7 @@
             renderPackets(packets);
           }
         } catch (err) {
-          showApiError("Dispatch backend unreachable at " + API_BASE + ". Retrying every 2 seconds…");
+          showApiError("Dispatch backend unreachable at " + API_DISPLAY + ". Retrying every 2 seconds…");
         }
       }
 
