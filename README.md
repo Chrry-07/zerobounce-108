@@ -38,7 +38,7 @@
 * `outputs/` — Generated benchmark tables (`summary.csv`, `what_if_upgrades.csv`, `stress_test.csv`) and standalone interactive map (`gap_map.html`).
 
 ## 4. Setup and Run
-Runs **100% offline** from the committed datasets and cached OSRM matrix (Python 3.11+ required).
+Core routing calculations, unit tests, simulation sweeps, and the FastAPI backend run 100% offline from committed datasets and data/matrix.json (Python 3.11+ required). Viewing outputs/gap_map.html requires internet access to load Leaflet.js and OpenStreetMap background tiles.
 
 ```bash
 # 1. Install pinned dependencies
@@ -68,7 +68,7 @@ All data sources and libraries are free and open-source (**₹0 software BOM**):
 * **Software Stack:** Python 3.11, NumPy, Pandas, Requests, FastAPI, Uvicorn, Pydantic, and Leaflet.js (`requirements.txt`).
 
 ## 6. Results, Modelled Estimates & Where It Fails
-> **Honesty & Simulation Notice:** All timing numbers below are **simulation estimates** combining real OSRM road travel times with team-selected capability priors (informed by Odisha's 74% CHC specialist vacancy rate) — not clinical field-trial results. Triage thresholds in `triage.py` are unvalidated prototype rules.
+> **Honesty & Simulation Notice:** All timing numbers below are **simulation estimates** combining real OSRM road travel times with team-selected capability priors All timing numbers below are simulation estimates combining real OSRM road travel times with team-chosen capability priors — not measured facility rates or clinical field-trial results. Triage thresholds in triage.py are unvalidated prototype rules. — not clinical field-trial results. Triage thresholds in `triage.py` are unvalidated prototype rules.
 
 ### Automated Verification
 * `python test_triage.py`: **4/4 unit tests passing** (0.024s).
@@ -98,7 +98,7 @@ All data sources and libraries are free and open-source (**₹0 software BOM**):
 | 40% | 24 h | 24 h | 108.7 min | 57.9 min | **56.3 min** | **1.0% (Decay recovery)** |
 
 ### Where It Fails & Known Limitations
-1. **Fresh corrupted reports beat ZeroBounce:** When live hospital self-reports have **≥20% error** and are **1–6 hours old**, high confidence `c` causes ZeroBounce to underperform static `nearest_trauma` routing (31.8%–46.9% worse). Once reports age to 24 hours, exponential decay automatically blends back toward verified tier priors and recovers performance to 1.0%–1.2% worse.
+1. **Fresh corrupted reports beat ZeroBounce:** When live hospital self-reports have **≥20% error** and are **1–6 hours old**, high confidence `c` causes ZeroBounce to underperform static `nearest_trauma` routing (18%–47% worse). Once reports age to 24 hours, exponential decay automatically blends back toward team-chosen priors and recovers performance to 1.0%–1.2% worse.
 2. **Backup L1 transfer assumption:** Precomputed secondary transfer time (`back`) assumes the nearest *other* L1 hub is available even if that backup L1 has also reported `DOWN`.
 3. **Coarse `"DOWN"` status flag:** Marking a facility `DOWN` (e.g., CT scanner unavailable) penalizes mild trauma cases as well, even when mild injuries do not require CT imaging.
 4. **Upgrade simulation prior:** The What-If upgrade ranking models an upgraded district trauma unit at **92%** night readiness, higher than ordinary unverified L2 night priors (65%).

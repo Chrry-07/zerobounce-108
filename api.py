@@ -106,7 +106,7 @@ def effective_capability(h_idx: int, severity: str, shift_i: int) -> tuple[float
     return p_cap, c, note
 
 
-def compute_route(lat: float, lon: float, severity: str, shift: str) -> dict:
+def compute_route(lat: float, lon: float, severity: str, shift: str, allowed: set | None = None) -> dict:
     dists = haversine_km(lat, lon, PTS["lat"].values, PTS["lon"].values)
     pt_idx = int(np.argmin(dists))
     if float(dists[pt_idx]) > 5.0:
@@ -149,7 +149,10 @@ def compute_route(lat: float, lon: float, severity: str, shift: str) -> dict:
 
     nearest = min(evaluated, key=lambda x: x["drive_min"])
     nearest_trauma = min([x for x in evaluated if x["hospital_idx"] in TRAUMA_IDX], key=lambda x: x["drive_min"])
-    ranked = sorted(evaluated, key=lambda x: x["expected_definitive_min"])
+    pool = [x for x in evaluated if allowed is None or x["verified"].strip().lower() in allowed]
+    if not pool:
+        raise HTTPException(503, "No hospitals match the required verification level for this triage category.")
+    ranked = sorted(pool, key=lambda x: x["expected_definitive_min"])
     best = ranked[0]
 
     return {
@@ -195,7 +198,7 @@ class HeartbeatRequest(BaseModel):
 
 
 class MistPacketRequest(BaseModel):
-    hospital_idx: int
+    hospital_idx: int = Field(..., ge=0)
     eta_min: float
     severity: Literal["mild", "moderate", "severe"]
     time_of_injury_iso: str | None = None  # None means not recorded
@@ -275,7 +278,8 @@ def triage_and_route(req: TriageRouteRequest):
         raise HTTPException(422, str(exc))
 
     severity = TRIAGE_TO_SEVERITY[triage_category]
-    result = compute_route(req.lat, req.lon, severity, req.shift)
+    allowed = {"yes"} if triage_category in ("head", "major") else None
+    result = compute_route(req.lat, req.lon, severity, req.shift, allowed)
     result["triage_category"] = triage_category
     if triage_category == "unstable" and result["recommendation"]["drive_min"] > 30:
         result["emt_advisory"] = (
