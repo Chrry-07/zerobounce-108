@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>ZeroBounce 108 — Dispatch Console</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%23c4281c'/><text x='16' y='22' font-family='sans-serif' font-size='16' font-weight='800' text-anchor='middle' fill='white'>108</text></svg>">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -44,10 +45,18 @@
         </div>
 
         <div class="scenario-grid" id="scenarios"></div>
-        <div class="vitals-grid" id="vitalsGrid"></div>
 
-        <button type="button" class="toggle-btn" id="pupilsBtn" aria-pressed="false">Unequal pupils: No</button>
-        <button type="button" class="toggle-btn" id="majorBtn" aria-pressed="false">Major injury: No</button>
+        <button type="button" class="vitals-toggle-btn" id="vitalsToggleBtn" aria-expanded="false" aria-controls="vitalsDetails">
+          <span id="vitalsToggleLabel">Add detailed vitals (optional)</span>
+          <span class="vitals-toggle-chevron" aria-hidden="true">▾</span>
+        </button>
+        <div class="vitals-summary tabular" id="vitalsSummary">Vitals: all not taken (safe severe default)</div>
+
+        <div class="vitals-details" id="vitalsDetails" hidden>
+          <div class="vitals-grid" id="vitalsGrid"></div>
+          <button type="button" class="toggle-btn" id="pupilsBtn" aria-pressed="false">Unequal pupils: No</button>
+          <button type="button" class="toggle-btn" id="majorBtn" aria-pressed="false">Major injury: No</button>
+        </div>
 
         <div class="field-caption">Crash point (click map to move)</div>
         <div class="coords-readout tabular" id="coordsReadout">20.5617, 85.9859</div>
@@ -92,7 +101,7 @@
         </div>
         <div class="form-field">
           <label for="mistSigns">Signs (S)</label>
-          <input id="mistSigns" type="text" required placeholder="Tap vitals on left, or type">
+          <textarea id="mistSigns" rows="2" required placeholder="Tap vitals on left, or type"></textarea>
         </div>
         <div class="form-field">
           <label for="mistTreatment">Treatment given (T)</label>
@@ -118,7 +127,7 @@
     <div class="modal-card modal-card--sm">
       <div>
         <h2 class="modal-title" id="resetModalTitle">Reset ER availability reports?</h2>
-        <p class="modal-sub">This clears all "ER closed" and "CT down" overrides and recalculates the recommended hospital.</p>
+        <p class="modal-sub">This clears all "ER closed", "CT down", and "ICU full" overrides and recalculates the recommended hospital.</p>
       </div>
       <div class="modal-actions">
         <button type="button" class="btn btn--outline" id="resetCancelBtn">Cancel</button>
@@ -127,12 +136,40 @@
     </div>
   </div>
 
+  <!-- EMT Override / Audit Log Dialog -->
+  <div class="modal-backdrop" id="overrideModal" role="dialog" aria-modal="true" aria-labelledby="overrideModalTitle" hidden>
+    <div class="modal-card modal-card--sm">
+      <div>
+        <h2 class="modal-title" id="overrideModalTitle">Override destination (EMT decides)</h2>
+        <p class="modal-sub">Logs your chosen hospital and reason for District Health shadow-mode audit.</p>
+      </div>
+      <form id="overrideForm" novalidate>
+        <div class="form-field">
+          <label for="overrideHospital">Chosen hospital</label>
+          <select id="overrideHospital"></select>
+        </div>
+        <div class="form-field">
+          <label for="overrideReason">Reason</label>
+          <input id="overrideReason" type="text" placeholder="Tap a reason below, or type">
+        </div>
+        <div class="chip-row" id="overrideReasonChips"></div>
+        <div class="form-error" id="overrideError" role="alert" hidden></div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn--outline" id="overrideCancelBtn">Cancel</button>
+          <button type="submit" class="btn btn--dark" id="overrideSubmitBtn">Log override</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
   <script>
     (function () {
       "use strict";
 
-      const API_BASE = "http://127.0.0.1:8000";
+      const API_BASE = location.protocol === "file:" ? "http://127.0.0.1:8000" : "";
+      const gapMapNav = document.querySelector('a[href$="/maps/gap_map.html"]');
+      if (gapMapNav && location.protocol !== "file:") gapMapNav.setAttribute("href", "/maps/gap_map.html");
       const DEFAULT_CRASH = { lat: 20.5617, lon: 85.9859 };
 
       const VITAL_DEFS = [
@@ -158,10 +195,11 @@
 
       const state = {
         shift: "night",
-        vitals: { gcs: 9, sbp: 110, rr: 18, spo2: 96 },
+        vitals: { gcs: null, sbp: null, rr: null, spo2: null },
         editedVitals: { gcs: false, sbp: false, rr: false, spo2: false },
         unequal_pupils: false,
         major_injury: false,
+        vitalsOpen: false,
         lat: DEFAULT_CRASH.lat,
         lon: DEFAULT_CRASH.lon,
         timerStartedAt: null,
@@ -184,6 +222,10 @@
       const shiftDayBtn = document.getElementById("shiftDay");
       const shiftNightBtn = document.getElementById("shiftNight");
       const scenariosBox = document.getElementById("scenarios");
+      const vitalsToggleBtn = document.getElementById("vitalsToggleBtn");
+      const vitalsToggleLabel = document.getElementById("vitalsToggleLabel");
+      const vitalsSummary = document.getElementById("vitalsSummary");
+      const vitalsDetails = document.getElementById("vitalsDetails");
       const vitalsGrid = document.getElementById("vitalsGrid");
       const pupilsBtn = document.getElementById("pupilsBtn");
       const majorBtn = document.getElementById("majorBtn");
@@ -209,6 +251,15 @@
       const resetModal = document.getElementById("resetModal");
       const resetCancelBtn = document.getElementById("resetCancelBtn");
       const resetConfirmBtn = document.getElementById("resetConfirmBtn");
+
+      const overrideModal = document.getElementById("overrideModal");
+      const overrideForm = document.getElementById("overrideForm");
+      const overrideHospital = document.getElementById("overrideHospital");
+      const overrideReason = document.getElementById("overrideReason");
+      const overrideReasonChips = document.getElementById("overrideReasonChips");
+      const overrideError = document.getElementById("overrideError");
+      const overrideCancelBtn = document.getElementById("overrideCancelBtn");
+      const overrideSubmitBtn = document.getElementById("overrideSubmitBtn");
 
       // Safe DOM helpers
       function el(tag, className, text) {
@@ -302,6 +353,30 @@
         shiftText.textContent = isDay ? "Day" : "Night";
       }
 
+      function renderVitalsDrawer() {
+        vitalsDetails.hidden = !state.vitalsOpen;
+        vitalsToggleBtn.setAttribute("aria-expanded", String(state.vitalsOpen));
+        vitalsToggleLabel.textContent = state.vitalsOpen ? "Hide detailed vitals" : "Add detailed vitals (optional)";
+        const chev = vitalsToggleBtn.querySelector(".vitals-toggle-chevron");
+        if (chev) chev.textContent = state.vitalsOpen ? "▴" : "▾";
+      }
+
+      function renderVitalsSummary() {
+        const parts = [];
+        Object.keys(RANGES).forEach(function (key) {
+          const v = state.vitals[key];
+          if (v === null) return;
+          const hit = RANGES[key][1].find(function (r) { return r[2](v); });
+          const label = key === "gcs" ? "GCS" : key === "sbp" ? "BP" : key === "rr" ? "RR" : "SpO₂";
+          parts.push(label + ": " + (hit ? hit[0] : v));
+        });
+        if (state.unequal_pupils) parts.push("Unequal pupils");
+        if (state.major_injury) parts.push("Major injury");
+        vitalsSummary.textContent = parts.length
+          ? parts.join(" · ")
+          : "Vitals: all not taken (safe severe default)";
+      }
+
       function renderVitals() {
         vitalsGrid.replaceChildren();
         Object.keys(RANGES).forEach(function (key) {
@@ -322,6 +397,7 @@
           group.appendChild(row);
           vitalsGrid.appendChild(group);
         });
+        renderVitalsSummary();
       }
 
       function renderToggles() {
@@ -332,6 +408,7 @@
         majorBtn.textContent = "Major injury: " + (state.major_injury ? "Yes" : "No");
         majorBtn.classList.toggle("toggle-btn--active", state.major_injury);
         majorBtn.setAttribute("aria-pressed", String(state.major_injury));
+        renderVitalsSummary();
       }
 
       function renderCoords() {
@@ -781,6 +858,16 @@
             )
           );
         }
+        const savedTrauma = Number(data.minutes_saved_vs_nearest_trauma || 0);
+        if (savedTrauma >= 1 && nearestTrauma.hospital_idx !== rec.hospital_idx) {
+          recContent.appendChild(
+            el(
+              "div",
+              "rec-savings--trauma tabular",
+              "Saves " + Math.round(savedTrauma) + " min vs nearest trauma (" + cleanHospitalDisplay(nearestTrauma.name) + ")"
+            )
+          );
+        }
 
         const warnings = el("div", "warning-stack");
         if (Array.isArray(rec.facility_warnings)) {
@@ -834,7 +921,7 @@
 
         const actions = el("div", "rec-actions");
 
-        const sendMistBtn = el("button", "btn btn--primary", "Send MIST to ER");
+        const sendMistBtn = el("button", "btn btn--primary", "Accept & Send MIST");
         sendMistBtn.type = "button";
         sendMistBtn.addEventListener("click", openMistModal);
         actions.appendChild(sendMistBtn);
@@ -854,10 +941,23 @@
         outageRow.appendChild(ctDownBtn);
         actions.appendChild(outageRow);
 
-        const resetBtn = el("button", "btn btn--outline", "Reset");
+        const secRow = el("div", "rec-secondary-row");
+        const overrideBtn = el("button", "btn btn--outline", "Override");
+        overrideBtn.type = "button";
+        overrideBtn.addEventListener("click", openOverrideModal);
+        const resetBtn = el("button", "btn btn--outline", "Reset ERs");
         resetBtn.type = "button";
         resetBtn.addEventListener("click", openResetModal);
-        actions.appendChild(resetBtn);
+        secRow.appendChild(overrideBtn);
+        secRow.appendChild(resetBtn);
+        actions.appendChild(secRow);
+
+        const auditRow = el("div", "audit-row");
+        auditRow.appendChild(el("span", "", "Shadow-mode audit active"));
+        const csvLink = el("a", "", "Export Audit CSV");
+        csvLink.href = (API_BASE || "") + "/api/audit/decisions.csv";
+        auditRow.appendChild(csvLink);
+        actions.appendChild(auditRow);
 
         recContent.appendChild(actions);
       }
@@ -911,7 +1011,12 @@
         const res = await fetch(API_BASE + "/api/mist", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(Object.assign({ hospital_idx: p.stop.hospital_idx, eta_min: p.stop.drive_min }, fields)),
+          body: JSON.stringify(
+            Object.assign(
+              { hospital_idx: p.stop.hospital_idx, eta_min: p.stop.drive_min, is_stabilise_stop: true },
+              fields
+            )
+          ),
         });
         if (!res.ok) throw new Error("HTTP " + res.status);
       }
@@ -1051,14 +1156,15 @@
 
       function buildVitalFlagsText() {
         const unmeasured = [];
-        const defaulted = [];
         VITAL_DEFS.forEach(function (def) {
           if (state.vitals[def.key] === null) unmeasured.push(def.shortLabel);
-          else if (!state.editedVitals[def.key]) defaulted.push(def.shortLabel);
         });
         const msgs = [];
-        if (unmeasured.length) msgs.push("Unmeasured: " + unmeasured.join(", "));
-        if (defaulted.length) msgs.push("Pre-filled demo defaults (confirm with patient): " + defaulted.join(", "));
+        if (unmeasured.length === VITAL_DEFS.length) {
+          msgs.push("Vitals not recorded yet (GCS, BP, RR, SpO₂) — routing safely as possible head injury.");
+        } else if (unmeasured.length) {
+          msgs.push("Not taken: " + unmeasured.join(", "));
+        }
         if (state.lastResponse && state.lastResponse.plan && state.lastResponse.plan.stop) {
           msgs.push("Two-stage plan: also alerts Stop 1 (" + cleanHospitalDisplay(state.lastResponse.plan.stop.name) + ").");
         }
@@ -1105,6 +1211,92 @@
         if (ev.key === "Escape") {
           if (!mistModal.hidden) closeMistModal();
           if (!resetModal.hidden) closeResetModal();
+          if (!overrideModal.hidden) closeOverrideModal();
+        }
+      });
+
+      const OVERRIDE_REASONS = [
+        "Family request",
+        "Doctor / control advice",
+        "Road blocked / flood",
+        "Ambulance fuel / range",
+      ];
+      OVERRIDE_REASONS.forEach(function (label) {
+        overrideReasonChips.appendChild(chip(label, false, function () {
+          overrideReason.value = label;
+          overrideReasonChips.querySelectorAll(".chip").forEach(function (c) {
+            const on = c.textContent === label;
+            c.classList.toggle("chip--on", on);
+            c.setAttribute("aria-pressed", String(on));
+          });
+        }));
+      });
+
+      function openOverrideModal() {
+        if (!state.lastResponse) return;
+        const rec = state.lastResponse.recommendation;
+        overrideHospital.replaceChildren();
+        const opts = state.hospitals.filter(function (h) {
+          return h.hospital_idx !== rec.hospital_idx && ["L1", "L2", "DH", "CHC"].indexOf(h.tier) !== -1;
+        });
+        opts.forEach(function (h) {
+          overrideHospital.appendChild(new Option(h.name + " (" + h.tier + ")", String(h.hospital_idx)));
+        });
+        overrideReason.value = "";
+        overrideReasonChips.querySelectorAll(".chip").forEach(function (c) {
+          c.classList.remove("chip--on");
+          c.setAttribute("aria-pressed", "false");
+        });
+        overrideError.hidden = true;
+        overrideModal.hidden = false;
+      }
+
+      function closeOverrideModal() {
+        overrideModal.hidden = true;
+      }
+
+      overrideCancelBtn.addEventListener("click", closeOverrideModal);
+      overrideModal.addEventListener("click", function (ev) {
+        if (ev.target === overrideModal) closeOverrideModal();
+      });
+
+      overrideForm.addEventListener("submit", async function (ev) {
+        ev.preventDefault();
+        if (!state.lastResponse) return;
+        const chosenIdx = Number(overrideHospital.value);
+        const reason = overrideReason.value.trim();
+        if (!reason) {
+          overrideError.textContent = "Tap or type a brief reason for overriding the recommendation.";
+          overrideError.hidden = false;
+          return;
+        }
+        overrideSubmitBtn.disabled = true;
+        overrideError.hidden = true;
+        try {
+          const rec = state.lastResponse.recommendation;
+          const res = await fetch(API_BASE + "/api/decision", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              action: "overridden",
+              recommended_hospital_idx: rec.hospital_idx,
+              chosen_hospital_idx: chosenIdx,
+              severity: state.lastResponse.severity,
+              shift: state.lastResponse.shift,
+              corridor_km: state.lastResponse.snapped_corridor_km,
+              minutes_saved_vs_nearest: state.lastResponse.minutes_saved_vs_nearest,
+              reason: reason,
+            }),
+          });
+          if (!res.ok) throw new Error("HTTP " + res.status);
+          const logged = await res.json();
+          closeOverrideModal();
+          showActionNote("Override logged: chose " + cleanHospitalDisplay(logged.chosen_hospital) + " (" + logged.reason + ").");
+        } catch (_) {
+          overrideError.textContent = "Could not log override decision.";
+          overrideError.hidden = false;
+        } finally {
+          overrideSubmitBtn.disabled = false;
         }
       });
 
@@ -1127,33 +1319,47 @@
         mistError.hidden = true;
         try {
           const rec = state.lastResponse.recommendation;
-          const res = await fetch(API_BASE + "/api/mist", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              hospital_idx: rec.hospital_idx,
-              eta_min: planEta(rec),
-              severity: state.lastResponse.severity,
-              time_of_injury_iso: toiRaw ? toiRaw : null,
-              mechanism: mechanism,
-              injuries: injuries,
-              signs: signs,
-              treatment_given: treatment,
-            }),
-          });
-          if (!res.ok) throw new Error("HTTP " + res.status);
-          const packet = await res.json();
-          await sendStopPacket({
+          const commonFields = {
             severity: state.lastResponse.severity,
             time_of_injury_iso: toiRaw || null,
             mechanism: mechanism,
             injuries: injuries,
             signs: signs,
             treatment_given: treatment,
+            gcs: state.vitals.gcs,
+            sbp: state.vitals.sbp,
+            rr: state.vitals.rr,
+            spo2: state.vitals.spo2,
+          };
+          // Send Stop 1 first so definitive L1 hub stays at top of the ER inbox
+          await sendStopPacket(commonFields);
+          const res = await fetch(API_BASE + "/api/mist", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(
+              Object.assign({ hospital_idx: rec.hospital_idx, eta_min: planEta(rec), is_stabilise_stop: false }, commonFields)
+            ),
           });
+          if (!res.ok) throw new Error("HTTP " + res.status);
+          const packet = await res.json();
+          // Log EMT acceptance for shadow-mode audit (best-effort)
+          fetch(API_BASE + "/api/decision", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              action: "accepted",
+              recommended_hospital_idx: rec.hospital_idx,
+              chosen_hospital_idx: rec.hospital_idx,
+              severity: state.lastResponse.severity,
+              shift: state.lastResponse.shift,
+              corridor_km: state.lastResponse.snapped_corridor_km,
+              minutes_saved_vs_nearest: state.lastResponse.minutes_saved_vs_nearest,
+              reason: "",
+            }),
+          }).catch(function () {});
           closeMistModal();
           const dualNote = state.lastResponse.plan && state.lastResponse.plan.stop ? " + Stop 1 alerted" : "";
-          const smsNote = packet.sms_fallback ? " · 2G SMS fallback: " + packet.sms_fallback : "";
+          const smsNote = packet.sms_fallback ? " · 2G SMS: " + packet.sms_fallback : "";
           showActionNote("Sent " + packet.packet_id + " to " + cleanHospitalDisplay(packet.destination_hospital) + dualNote + smsNote);
         } catch (err) {
           mistError.textContent = "Could not send MIST packet to ER.";
@@ -1173,6 +1379,10 @@
         state.shift = "night";
         renderShift();
         reroute();
+      });
+      vitalsToggleBtn.addEventListener("click", function () {
+        state.vitalsOpen = !state.vitalsOpen;
+        renderVitalsDrawer();
       });
       pupilsBtn.addEventListener("click", function () {
         state.unequal_pupils = !state.unequal_pupils;
@@ -1214,13 +1424,37 @@
         const row = el("div", "chip-row");
         pair[1].forEach(function (label) {
           row.appendChild(chip(label, false, function (b) {
-            const parts = input.value ? input.value.split(", ") : [];
-            const i = parts.indexOf(label);
-            if (i < 0) parts.push(label);
-            else parts.splice(i, 1);
+            const isExclusive = input === mistTreatment && label === "None yet";
+            let parts = input.value ? input.value.split(", ").filter(Boolean) : [];
+            const alreadyOn = parts.indexOf(label) >= 0;
+
+            if (isExclusive) {
+              parts = alreadyOn ? [] : ["None yet"];
+              row.querySelectorAll(".chip").forEach(function (c) {
+                const on = !alreadyOn && c.textContent === "None yet";
+                c.classList.toggle("chip--on", on);
+                c.setAttribute("aria-pressed", String(on));
+              });
+            } else {
+              if (input === mistTreatment) {
+                const noneIdx = parts.indexOf("None yet");
+                if (noneIdx >= 0) {
+                  parts.splice(noneIdx, 1);
+                  row.querySelectorAll(".chip").forEach(function (c) {
+                    if (c.textContent === "None yet") {
+                      c.classList.remove("chip--on");
+                      c.setAttribute("aria-pressed", "false");
+                    }
+                  });
+                }
+              }
+              const i = parts.indexOf(label);
+              if (i < 0) parts.push(label);
+              else parts.splice(i, 1);
+              b.classList.toggle("chip--on", i < 0);
+              b.setAttribute("aria-pressed", String(i < 0));
+            }
             input.value = parts.join(", ");
-            b.classList.toggle("chip--on", i < 0);
-            b.setAttribute("aria-pressed", String(i < 0));
           }));
         });
         input.before(row);
@@ -1290,6 +1524,7 @@
 
       // ---------- Boot ----------
       renderShift();
+      renderVitalsDrawer();
       renderVitals();
       renderToggles();
       renderCoords();

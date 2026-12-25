@@ -3,3 +3,6 @@
 .venv/
 .env
 data/hotosm_ind_health_facilities_osm_geojson.zip
+data/*.db
+data/*.db-*
+

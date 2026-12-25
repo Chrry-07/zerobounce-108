@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>ZeroBounce 108 — ER Incoming Screen</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%23c4281c'/><text x='16' y='22' font-family='sans-serif' font-size='16' font-weight='800' text-anchor='middle' fill='white'>108</text></svg>">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -26,6 +27,24 @@
       </nav>
     </header>
 
+    <div class="er-toolbar" role="region" aria-label="Hospital ER inbox and readiness controls">
+      <div class="er-toolbar-group">
+        <label class="er-toolbar-label" for="hospitalFilter">ER Inbox</label>
+        <select id="hospitalFilter" class="er-select">
+          <option value="">All hospitals</option>
+        </select>
+      </div>
+
+      <div class="er-toolbar-group">
+        <span class="er-toolbar-label">1-tap status heartbeat</span>
+        <button type="button" class="er-hb-btn er-hb-btn--ok" id="hbOpenBtn" disabled>Open</button>
+        <button type="button" class="er-hb-btn er-hb-btn--warn" id="hbCtBtn" disabled>CT Down</button>
+        <button type="button" class="er-hb-btn er-hb-btn--warn" id="hbIcuBtn" disabled>ICU Full</button>
+        <button type="button" class="er-hb-btn er-hb-btn--danger" id="hbClosedBtn" disabled>Closed</button>
+        <span class="er-hb-status" id="hbStatus" role="status">Select a hospital to report readiness</span>
+      </div>
+    </div>
+
     <div class="api-banner api-banner--error" id="apiBanner" role="alert" hidden>
       <span id="apiBannerText"></span>
     </div>
@@ -40,14 +59,26 @@
     (function () {
       "use strict";
 
-      const API_BASE = "http://127.0.0.1:8000";
+      const API_BASE = location.protocol === "file:" ? "http://127.0.0.1:8000" : "";
+      const gapMapNav = document.querySelector('a[href$="/maps/gap_map.html"]');
+      if (gapMapNav && location.protocol !== "file:") gapMapNav.setAttribute("href", "/maps/gap_map.html");
+
       const erRoot = document.getElementById("erRoot");
       const apiBanner = document.getElementById("apiBanner");
       const apiBannerText = document.getElementById("apiBannerText");
+      const hospitalFilter = document.getElementById("hospitalFilter");
+      const hbOpenBtn = document.getElementById("hbOpenBtn");
+      const hbCtBtn = document.getElementById("hbCtBtn");
+      const hbIcuBtn = document.getElementById("hbIcuBtn");
+      const hbClosedBtn = document.getElementById("hbClosedBtn");
+      const hbStatus = document.getElementById("hbStatus");
 
       let lastSignature = null;
       let activePacket = null;
       let countdownEl = null;
+      let countdownUnitEl = null;
+      let selectedHospitalIdx = "";
+      let hospitals = [];
 
       function el(tag, className, text) {
         const node = document.createElement(tag);
@@ -106,7 +137,9 @@
         const recvMs = Date.parse(activePacket.received_at_utc);
         const etaMin = Number(activePacket.eta_min);
         if (Number.isNaN(recvMs) || Number.isNaN(etaMin)) {
-          countdownEl.textContent = "Est. countdown unavailable";
+          countdownEl.textContent = "--:--";
+          countdownEl.classList.remove("er-eta-big--overdue");
+          if (countdownUnitEl) countdownUnitEl.textContent = "Est. countdown unavailable";
           return;
         }
         const arrivalMs = recvMs + etaMin * 60000;
@@ -115,11 +148,15 @@
           const overdueSec = Math.abs(remSec);
           const om = String(Math.floor(overdueSec / 60)).padStart(2, "0");
           const os = String(overdueSec % 60).padStart(2, "0");
-          countdownEl.textContent = "Est. arrival overdue +" + om + ":" + os;
+          countdownEl.textContent = "+" + om + ":" + os;
+          countdownEl.classList.add("er-eta-big--overdue");
+          if (countdownUnitEl) countdownUnitEl.textContent = "overdue past est. arrival";
         } else {
           const mm = String(Math.floor(remSec / 60)).padStart(2, "0");
           const ss = String(remSec % 60).padStart(2, "0");
-          countdownEl.textContent = "Est. arrival in " + mm + ":" + ss;
+          countdownEl.textContent = mm + ":" + ss;
+          countdownEl.classList.remove("er-eta-big--overdue");
+          if (countdownUnitEl) countdownUnitEl.textContent = "until est. arrival";
         }
       }
 
@@ -128,7 +165,7 @@
         appendJoined(parent, parts);
       }
 
-      function buildMistRow(letter, label, value, severity, singleLine) {
+      function buildMistRow(letter, label, value, severity, wrapSigns) {
         const row = el("div", "mist-row");
         const letterClass =
           severity === "moderate"
@@ -140,8 +177,8 @@
 
         const body = el("div", "mist-body");
         body.appendChild(el("div", "mist-label", label));
-        const valEl = el("div", "mist-value" + (singleLine ? " mist-value--singleline tabular" : ""));
-        if (singleLine && value) {
+        const valEl = el("div", "mist-value" + (wrapSigns ? " mist-value--singleline tabular" : ""));
+        if (wrapSigns && value) {
           appendSignsFormatted(valEl, value);
           valEl.title = value;
         } else {
@@ -154,24 +191,15 @@
 
       function buildOptionalPills(p) {
         const pills = [];
-        if (p.age !== undefined && p.age !== null && p.age !== "") {
-          pills.push("Age: " + p.age);
-        }
-        if (p.sex !== undefined && p.sex !== null && p.sex !== "") {
-          pills.push("Sex: " + p.sex);
-        }
+        if (p.gcs !== undefined && p.gcs !== null) pills.push("GCS: " + p.gcs);
+        if (p.sbp !== undefined && p.sbp !== null) pills.push("BP: " + p.sbp + " mmHg");
+        if (p.rr !== undefined && p.rr !== null) pills.push("RR: " + p.rr + "/min");
+        if (p.spo2 !== undefined && p.spo2 !== null) pills.push("SpO₂: " + p.spo2 + "%");
         if (typeof p.unequal_pupils === "boolean") {
           pills.push("Unequal pupils: " + (p.unequal_pupils ? "Yes" : "No"));
-        } else if (p.pupils !== undefined && p.pupils !== null && p.pupils !== "") {
-          pills.push("Pupils: " + p.pupils);
         }
         if (typeof p.major_injury === "boolean") {
           pills.push("Major injury: " + (p.major_injury ? "Yes" : "No"));
-        }
-        if (p.vitals_recorded_at) {
-          pills.push("Vitals recorded: " + formatIstTime(p.vitals_recorded_at));
-        } else if (p.vitals_timestamp) {
-          pills.push("Vitals recorded: " + formatIstTime(p.vitals_timestamp));
         }
         return pills;
       }
@@ -179,10 +207,14 @@
       function renderEmpty() {
         activePacket = null;
         countdownEl = null;
+        countdownUnitEl = null;
         erRoot.className = "er-empty";
+        const msg = selectedHospitalIdx !== ""
+          ? "No incoming MIST alerts for the selected hospital yet."
+          : "Listening for pre-arrival MIST alerts from dispatch…";
         erRoot.replaceChildren(
           el("h1", "er-empty-title", "No incoming patient"),
-          el("p", "er-empty-sub", "Listening for pre-arrival MIST alerts from dispatch…")
+          el("p", "er-empty-sub", msg)
         );
       }
 
@@ -211,14 +243,18 @@
 
         const incomingLabel = el("div", "er-incoming-label");
         appendJoined(incomingLabel, ["Incoming", sev]);
+        if (p.is_stabilise_stop) {
+          incomingLabel.appendChild(el("span", "stop1-badge", "Stop 1 Stabilise"));
+        }
         etaPanel.appendChild(incomingLabel);
 
         const etaCenter = el("div", "er-eta-center");
-        etaCenter.appendChild(el("div", "er-eta-big tabular", String(p.eta_min)));
-        etaCenter.appendChild(el("div", "er-eta-unit", "min drive at dispatch"));
-
-        countdownEl = el("div", "er-countdown-pill tabular", "");
+        countdownEl = el("div", "er-eta-big tabular", "--:--");
+        countdownUnitEl = el("div", "er-eta-unit", "until est. arrival");
         etaCenter.appendChild(countdownEl);
+        etaCenter.appendChild(countdownUnitEl);
+
+        etaCenter.appendChild(el("div", "er-countdown-pill tabular", String(p.eta_min) + " min drive at dispatch"));
         etaCenter.appendChild(el("div", "er-countdown-sub", "Est. from dispatch packet time (not live GPS)"));
         updateCountdown();
 
@@ -247,12 +283,11 @@
         detailPanel.appendChild(buildMistRow("S", "Signs", p.signs, sev, true));
         detailPanel.appendChild(buildMistRow("T", "Treatment", p.treatment_given, sev, false));
 
-        // Optional fields rendered ONLY if present in API response
         const optPills = buildOptionalPills(p);
         if (optPills.length > 0) {
           const optGrid = el("div", "optional-grid");
           optPills.forEach(function (txt) {
-            optGrid.appendChild(el("span", "optional-pill", txt));
+            optGrid.appendChild(el("span", "optional-pill tabular", txt));
           });
           detailPanel.appendChild(optGrid);
         }
@@ -270,6 +305,14 @@
           });
         }
         prepSection.appendChild(prepList);
+
+        if (p.sms_fallback) {
+          const smsBox = el("div", "sms-preview");
+          smsBox.appendChild(el("div", "sms-preview-label", "2G SMS Fallback (" + p.sms_fallback.length + "/160 chars)"));
+          smsBox.appendChild(document.createTextNode(p.sms_fallback));
+          prepSection.appendChild(smsBox);
+        }
+
         detailPanel.appendChild(prepSection);
 
         // Older packets list
@@ -284,7 +327,7 @@
             const left = el("span", "");
             appendJoined(left, [
               op.packet_id || "MIST",
-              (op.destination_hospital || "") + " (" + op.severity + ")",
+              (op.destination_hospital || "") + " (" + op.severity + (op.is_stabilise_stop ? ", Stop 1" : "") + ")",
             ]);
             const right = el("span", "");
             appendJoined(right, [
@@ -312,14 +355,94 @@
         erRoot.appendChild(detailPanel);
       }
 
+      function setHeartbeatButtonsEnabled(enabled) {
+        [hbOpenBtn, hbCtBtn, hbIcuBtn, hbClosedBtn].forEach(function (b) {
+          b.disabled = !enabled;
+        });
+      }
+
+      function renderSelectedHospitalStatus() {
+        if (selectedHospitalIdx === "") {
+          setHeartbeatButtonsEnabled(false);
+          hbStatus.textContent = "Select a hospital to report readiness";
+          return;
+        }
+        setHeartbeatButtonsEnabled(true);
+        const h = hospitals.find(function (row) { return String(row.hospital_idx) === String(selectedHospitalIdx); });
+        if (!h) return;
+        if (!h.heartbeat) {
+          hbStatus.textContent = "No live heartbeat yet (using tier prior)";
+        } else if (h.heartbeat.reported_capable) {
+          hbStatus.textContent = "Reported OPEN · confidence " + h.confidence_c;
+        } else {
+          const map = { ct_down: "CT DOWN", icu_full: "ICU FULL", closed: "CLOSED" };
+          hbStatus.textContent = "Reported " + (map[h.heartbeat.outage_type] || "DOWN") + " · confidence " + h.confidence_c;
+        }
+      }
+
+      async function loadHospitals() {
+        try {
+          const res = await fetch(API_BASE + "/api/hospitals", { cache: "no-store" });
+          if (!res.ok) return;
+          const data = await res.json();
+          hospitals = Array.isArray(data.hospitals) ? data.hospitals : [];
+          // Keep dropdown focused on trauma hubs + DH + CHCs first for fast ER desk selection
+          const priority = hospitals.filter(function (h) {
+            return ["L1", "L2", "DH", "CHC"].indexOf(h.tier) !== -1;
+          });
+          const existing = hospitalFilter.value;
+          hospitalFilter.replaceChildren(new Option("All hospitals", ""));
+          priority.forEach(function (h) {
+            hospitalFilter.appendChild(new Option(h.name + " (" + h.tier + ")", String(h.hospital_idx)));
+          });
+          if (existing) hospitalFilter.value = existing;
+          renderSelectedHospitalStatus();
+        } catch (_) {}
+      }
+
+      async function sendHeartbeat(capable, outageType) {
+        if (selectedHospitalIdx === "") return;
+        try {
+          const res = await fetch(API_BASE + "/api/heartbeat", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              hospital_idx: Number(selectedHospitalIdx),
+              reported_capable: capable,
+              age_hours: 0,
+              outage_type: outageType || "closed",
+            }),
+          });
+          if (!res.ok) throw new Error("HTTP " + res.status);
+          const data = await res.json();
+          const label = capable ? "OPEN" : outageType === "ct_down" ? "CT DOWN" : outageType === "icu_full" ? "ICU FULL" : "CLOSED";
+          hbStatus.textContent = "Sent: " + data.hospital + " marked " + label + (data.corridor_alert ? " · DUAL L1 ALERT!" : "");
+          await loadHospitals();
+        } catch (err) {
+          hbStatus.textContent = "Failed to send heartbeat (check server or token).";
+        }
+      }
+
+      hospitalFilter.addEventListener("change", function () {
+        selectedHospitalIdx = hospitalFilter.value;
+        lastSignature = null;
+        renderSelectedHospitalStatus();
+        pollMist();
+      });
+      hbOpenBtn.addEventListener("click", function () { sendHeartbeat(1, "closed"); });
+      hbCtBtn.addEventListener("click", function () { sendHeartbeat(0, "ct_down"); });
+      hbIcuBtn.addEventListener("click", function () { sendHeartbeat(0, "icu_full"); });
+      hbClosedBtn.addEventListener("click", function () { sendHeartbeat(0, "closed"); });
+
       async function pollMist() {
         try {
-          const res = await fetch(API_BASE + "/api/mist", { cache: "no-store" });
+          const qs = selectedHospitalIdx !== "" ? "?hospital_idx=" + encodeURIComponent(selectedHospitalIdx) : "";
+          const res = await fetch(API_BASE + "/api/mist" + qs, { cache: "no-store" });
           if (!res.ok) throw new Error("HTTP " + res.status);
           const data = await res.json();
           showApiError("");
           const packets = Array.isArray(data.packets) ? data.packets : [];
-          const sig = JSON.stringify(packets.map(function (pk) { return pk.packet_id + ":" + pk.received_at_utc; }));
+          const sig = selectedHospitalIdx + "|" + JSON.stringify(packets.map(function (pk) { return pk.packet_id + ":" + pk.received_at_utc; }));
           if (sig !== lastSignature) {
             lastSignature = sig;
             renderPackets(packets);
@@ -329,6 +452,7 @@
         }
       }
 
+      loadHospitals();
       pollMist();
       setInterval(pollMist, 2000);
       setInterval(updateCountdown, 1000);

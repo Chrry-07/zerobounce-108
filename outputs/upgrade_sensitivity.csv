@@ -1,0 +1,4 @@
+hospital,assumed_night_prob,remaining_gap_km,gap_km_removed,avg_min_saved
+"District Headquarters Hospital, Jajpur",0.65,58,0,1.55
+"District Headquarters Hospital, Jajpur",0.8,50,8,5.69
+"District Headquarters Hospital, Jajpur",0.92,8,50,9.85
