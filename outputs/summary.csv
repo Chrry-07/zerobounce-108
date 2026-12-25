@@ -1,5 +1,5 @@
 shift,severity,nearest_median_min,nearest_gap_km,nearest_trauma_median_min,nearest_trauma_gap_km,zerobounce_median_min,zerobounce_gap_km
-day,severe,90.1,136,43.0,50,43.0,50
-day,moderate,71.4,104,42.3,50,42.3,46
-night,severe,112.4,166,53.1,58,50.6,58
-night,moderate,102.4,166,49.9,58,49.9,58
+day,severe,90.1,138,43.0,50,43.0,50
+day,moderate,72.6,106,42.3,50,42.3,46
+night,severe,112.4,162,53.1,58,50.6,58
+night,moderate,102.9,162,49.9,58,49.9,58
