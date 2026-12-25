@@ -64,7 +64,13 @@ def tier_of(name):
     return "H"   # capability unknown; never auto-promoted to a trauma tier
 
 def facilities(pts):
-    z = DATA/"hotosm_ind_health_facilities_osm_geojson.zip"
+    f = DATA / "hospitals_nh16.csv"
+    if f.exists():
+        df = pd.read_csv(f)
+        print(f"Using existing {f} ({len(df)} facilities)")
+        return df
+
+    z = DATA / "hotosm_ind_health_facilities_osm_geojson.zip"
     if not z.exists(): z.write_bytes(get(HDX).content)
     rows = hubs().to_dict("records")
     skip = ("dental","eye","netra","veterinary","animal","ayur","homeo","fertility","ivf","skin","diagnostic",
@@ -88,7 +94,7 @@ def facilities(pts):
     near = {int(np.argmin(km(a, b, df.lat.values, df.lon.values))) for a, b in zip(pts.lat, pts.lon)}
     df["rank"] = [0 if t in ("L1","L2") else 1 if i in near else 2 if t != "H" else 3 for i, t in enumerate(df.tier)]
     df = df.sort_values("rank", kind="stable").head(60).drop(columns="rank").reset_index(drop=True)
-    df.to_csv(DATA/"hospitals_nh16.csv", index=False); return df
+    df.to_csv(f, index=False); return df
 
 def table(src, dst):
     xy = src + dst
