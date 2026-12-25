@@ -1,80 +1,591 @@
-<!doctype html><meta charset="utf-8"><title>ZeroBounce-108 | NH-16 Gap Map & Live Router</title>
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-<style>
-  body{margin:0;font-family:system-ui,-apple-system,sans-serif}
-  #m{height:100vh}
-  #p{position:fixed;top:12px;right:12px;z-index:999;background:rgba(17,24,39,.94);color:#f9fafb;
-     padding:14px;border-radius:10px;width:305px;font-size:12px;box-shadow:0 8px 24px rgba(0,0,0,.35)}
-  #p h3{margin:0 0 6px;font-size:15px}
-  .row{display:flex;gap:6px;margin:8px 0}
-  button{flex:1;padding:6px 8px;border:0;border-radius:6px;cursor:pointer;font-weight:600;font-size:11px;background:#374151;color:#fff}
-  button.active{background:#2563eb}
-  .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px}
-  #routeBox{margin-top:8px;padding:8px;background:#1f2937;border-radius:6px;line-height:1.5}
-</style>
-<div id="m"></div>
-<div id="p">
-  <h3>ZeroBounce-108: NH-16 Gap Map</h3>
-  <div style="color:#d1d5db">Severe trauma modelled time to definitive care</div>
-  <div class="row">
-    <button id="b-day" class="active" onclick="show('day')">Day</button>
-    <button id="b-night" onclick="show('night')">Night</button>
-    <button id="b-up" onclick="show('night_jajpur_upgrade')">What-If: Jajpur DH</button>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ZeroBounce 108 — NH-16 Gap Map</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+  <style>
+    :root {
+      --topbar: #101d2b;
+      --topbar-active: #344454;
+      --text: #101820;
+      --text-muted: #3d4952;
+      --border: #b8c2c9;
+      --border-light: #dce2e7;
+      --bg-map: #eaeeef;
+      --primary: #0057b8;
+      --danger: #c4281c;
+      --warn: #d97706;
+      --ok: #16a34a;
+      --warn-bg: #fff0d1;
+      --warn-border: #c98a18;
+      --font: "Overpass", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      font-family: var(--font);
+      color: var(--text);
+      background: #ffffff;
+      -webkit-font-smoothing: antialiased;
+    }
+    .tabular { font-variant-numeric: tabular-nums; }
+    .sep { display: inline-block; margin: 0 0.38em; opacity: 0.72; font-weight: 600; }
+    .shell { display: flex; flex-direction: column; height: 100vh; min-height: 100vh; }
+
+    /* Matching dark top bar */
+    .topbar {
+      background: var(--topbar);
+      color: #ffffff;
+      min-height: 54px;
+      padding: 8px 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+      flex-shrink: 0;
+    }
+    .topbar-left {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      font-size: 0.94rem;
+      color: #e6ecf0;
+    }
+    .topbar-left .sep { color: #96a7b6; opacity: 1; }
+    .brand {
+      font-size: 1.12rem;
+      font-weight: 800;
+      color: #ffffff;
+      text-decoration: none;
+      white-space: nowrap;
+    }
+    .topbar-nav { display: flex; align-items: center; gap: 4px; }
+    .nav-link {
+      display: inline-flex;
+      align-items: center;
+      min-height: 36px;
+      padding: 0 12px;
+      border-radius: 4px;
+      color: #dce4ea;
+      text-decoration: none;
+      font-size: 0.88rem;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .nav-link:hover { background: rgba(255, 255, 255, 0.12); color: #ffffff; }
+    .nav-link--active { background: var(--topbar-active); color: #ffffff; }
+
+    .main {
+      flex: 1 1 auto;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 348px;
+      min-height: 0;
+    }
+    #m { width: 100%; height: 100%; background: var(--bg-map); }
+    .leaflet-container { font-family: var(--font); background: var(--bg-map); }
+    .leaflet-tile-pane.tiles-muted { filter: grayscale(1) brightness(1.07) contrast(0.82); opacity: 0.68; }
+
+    /* Tier shape icons (neutral slate so color stays dedicated to travel-time gaps) */
+    .tier-icon-wrap { background: transparent; border: none; }
+    .shape-diamond {
+      width: 12px; height: 12px;
+      background: #101d2b; border: 2px solid #ffffff;
+      transform: rotate(45deg);
+      box-shadow: 0 1px 2px rgba(16, 24, 32, 0.35);
+    }
+    .shape-square {
+      width: 11px; height: 11px;
+      background: #334155; border: 2px solid #ffffff;
+      box-shadow: 0 1px 2px rgba(16, 24, 32, 0.3);
+    }
+    .shape-triangle {
+      width: 0; height: 0;
+      border-left: 7px solid transparent;
+      border-right: 7px solid transparent;
+      border-bottom: 12px solid #1e293b;
+      filter: drop-shadow(0 0 1px #ffffff) drop-shadow(0 1px 1px rgba(16, 24, 32, 0.35));
+    }
+
+    /* Side Control Panel */
+    .panel {
+      background: #ffffff;
+      border-left: 1px solid var(--border);
+      padding: 16px 18px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 13px;
+    }
+    .panel h1 { margin: 0; font-size: 1.24rem; font-weight: 800; line-height: 1.2; }
+    .panel-sub { margin: 2px 0 0; font-size: 0.86rem; font-weight: 600; color: var(--text-muted); }
+
+    .control-group { display: flex; flex-direction: column; gap: 7px; }
+    .group-label {
+      font-size: 0.78rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-muted);
+    }
+    .seg-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    button {
+      font-family: var(--font);
+      min-height: 44px;
+      padding: 8px 12px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: #ffffff;
+      color: var(--text);
+      font-weight: 700;
+      font-size: 0.92rem;
+      cursor: pointer;
+    }
+    button:hover { border-color: var(--topbar); }
+    button.active {
+      background: var(--topbar);
+      border-color: var(--topbar);
+      color: #ffffff;
+    }
+    .whatif-wrap {
+      padding: 11px 12px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: #f4f6f8;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .whatif-btn.active {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #ffffff;
+    }
+    .delta-text {
+      font-size: 0.83rem;
+      font-weight: 600;
+      color: var(--text-muted);
+      line-height: 1.4;
+    }
+    .delta-text--active { color: #093566; font-weight: 700; }
+
+    .summary-card {
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 11px 12px;
+      background: #f4f6f8;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .summary-big {
+      font-size: 1.45rem;
+      font-weight: 800;
+      color: var(--danger);
+      line-height: 1.1;
+    }
+    .summary-big--improved { color: #166534; }
+    .summary-sub { font-size: 0.83rem; font-weight: 600; color: var(--text-muted); line-height: 1.35; }
+
+    .legend {
+      border-top: 1px solid var(--border-light);
+      padding-top: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      font-size: 0.84rem;
+      font-weight: 600;
+      color: var(--text);
+    }
+    .legend-row { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; }
+    .legend-item { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+    .lg-color { width: 11px; height: 11px; border-radius: 50%; display: inline-block; }
+    .lg-diamond { width: 10px; height: 10px; background: #101d2b; transform: rotate(45deg); display: inline-block; }
+    .lg-square { width: 10px; height: 10px; background: #334155; display: inline-block; }
+    .lg-triangle {
+      width: 0; height: 0;
+      border-left: 6px solid transparent; border-right: 6px solid transparent; border-bottom: 10px solid #1e293b;
+      display: inline-block;
+    }
+    .lg-dot { width: 7px; height: 7px; border-radius: 50%; background: #64748b; display: inline-block; }
+
+    .route-box {
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 11px 12px;
+      background: #ffffff;
+      font-size: 0.86rem;
+      line-height: 1.48;
+      color: var(--text);
+    }
+    .route-box--warn {
+      background: var(--warn-bg);
+      border-color: var(--warn-border);
+      color: #362200;
+      font-weight: 600;
+    }
+    .route-title { font-weight: 800; margin-bottom: 4px; }
+    .route-saved { color: #166534; font-weight: 800; margin-top: 4px; }
+
+    .popup-box { font-family: var(--font); font-size: 0.84rem; line-height: 1.4; }
+    .popup-title { font-weight: 800; margin-bottom: 3px; }
+
+    @media (max-width: 900px) {
+      .shell { height: auto; }
+      .main { grid-template-columns: 1fr; }
+      #m { height: 420px; }
+      .panel { border-left: none; border-top: 1px solid var(--border); }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <div class="topbar-left">
+        <a class="brand" id="brandLink" href="/index.html">ZeroBounce 108</a>
+        <span class="sep" aria-hidden="true">·</span>
+        <span>NH-16 Gap Map</span>
+      </div>
+      <nav class="topbar-nav" aria-label="Primary">
+        <a class="nav-link" id="dispatchLink" href="/index.html">Dispatch</a>
+        <a class="nav-link" id="erLink" href="/er.html">ER screen</a>
+        <a class="nav-link nav-link--active" href="/maps/gap_map.html">Gap map</a>
+      </nav>
+    </header>
+
+    <div class="main">
+      <div id="m" aria-label="NH-16 travel-time gap map"></div>
+
+      <aside class="panel" aria-label="Gap map controls and summary">
+        <div>
+          <h1>Severe Trauma Access</h1>
+          <p class="panel-sub">Modelled corridor time to definitive care</p>
+        </div>
+
+        <div class="summary-card">
+          <div class="group-label">Corridor coverage gap</div>
+          <div class="summary-big tabular" id="gapSummaryMain">—</div>
+          <div class="summary-sub tabular" id="gapSummarySub">—</div>
+        </div>
+
+        <div class="control-group">
+          <div class="group-label">Shift</div>
+          <div class="seg-row">
+            <button type="button" id="b-day">Day</button>
+            <button type="button" id="b-night">Night</button>
+          </div>
+        </div>
+
+        <div class="whatif-wrap">
+          <div class="group-label">Scenario toggle</div>
+          <button type="button" class="whatif-btn" id="b-up" aria-pressed="false">What-if: Jajpur DH</button>
+          <div class="delta-text tabular" id="deltaText"></div>
+        </div>
+
+        <div class="legend">
+          <div>
+            <div class="group-label" style="margin-bottom:6px">Corridor travel-time gap (color)</div>
+            <div class="legend-row">
+              <span class="legend-item"><span class="lg-color" style="background:#16a34a"></span>&le;45 min</span>
+              <span class="legend-item"><span class="lg-color" style="background:#d97706"></span>45–60 min</span>
+              <span class="legend-item"><span class="lg-color" style="background:#c4281c"></span>&gt;60 min</span>
+            </div>
+          </div>
+          <div>
+            <div class="group-label" style="margin-bottom:6px">Hospital tier (shape)</div>
+            <div class="legend-row">
+              <span class="legend-item"><span class="lg-diamond"></span>L1</span>
+              <span class="legend-item"><span class="lg-square"></span>L2</span>
+              <span class="legend-item"><span class="lg-triangle"></span>DH</span>
+              <span class="legend-item"><span class="lg-dot"></span>CHC / PHC / H</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="route-box" id="routeBox"></div>
+      </aside>
+    </div>
   </div>
-  <div style="line-height:1.7">
-    <div><span class="dot" style="background:#16a34a"></span>&le;45 min &nbsp;<span class="dot" style="background:#f59e0b"></span>45-60 min &nbsp;<span class="dot" style="background:#dc2626"></span>&gt;60 min gap</div>
-    <div><span class="dot" style="background:#2563eb"></span>L1 &nbsp;<span class="dot" style="background:#0d9488"></span>L2 &nbsp;<span class="dot" style="background:#a855f7"></span>DH &nbsp;<span class="dot" style="background:#9ca3af"></span>CHC/PHC/H</div>
-  </div>
-  <div id="routeBox"><b>Click anywhere along NH-16</b> to run live <code>/api/route</code> comparison (when FastAPI is running).</div>
-</div>
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script>
-const D={"day": [{"lat": 20.182038, "lon": 85.621964, "km": 0.0, "near": "PHC, Mukundaprasad", "nm": 89, "zb": "AIIMS Bhubaneswar", "zm": 34}, {"lat": 20.188177, "lon": 85.636737, "km": 2.0, "near": "PHC, Mukundaprasad", "nm": 87, "zb": "AIIMS Bhubaneswar", "zm": 32}, {"lat": 20.195062, "lon": 85.653988, "km": 4.0, "near": "PHC, Mukundaprasad", "nm": 93, "zb": "AIIMS Bhubaneswar", "zm": 30}, {"lat": 20.204233, "lon": 85.670298, "km": 6.0, "near": "PHC, Mukundaprasad", "nm": 92, "zb": "AIIMS Bhubaneswar", "zm": 28}, {"lat": 20.208684, "lon": 85.688484, "km": 8.0, "near": "PHC, Retanga", "nm": 93, "zb": "AIIMS Bhubaneswar", "zm": 27}, {"lat": 20.213274, "lon": 85.706898, "km": 10.0, "near": "PHC, Retanga", "nm": 91, "zb": "AIIMS Bhubaneswar", "zm": 26}, {"lat": 20.222196, "lon": 85.723503, "km": 12.0, "near": "PHC, Retanga", "nm": 90, "zb": "AIIMS Bhubaneswar", "zm": 24}, {"lat": 20.231595, "lon": 85.739845, "km": 14.0, "near": "AIIMS Bhubaneswar", "nm": 23, "zb": "AIIMS Bhubaneswar", "zm": 23}, {"lat": 20.240726, "lon": 85.756354, "km": 16.0, "near": "AIIMS Bhubaneswar", "nm": 21, "zb": "AIIMS Bhubaneswar", "zm": 21}, {"lat": 20.244583, "lon": 85.774954, "km": 18.0, "near": "Shrushti Hospital", "nm": 60, "zb": "AIIMS Bhubaneswar", "zm": 22}, {"lat": 20.256299, "lon": 85.78732, "km": 20.0, "near": "Millenium Hospitals Private Limited", "nm": 60, "zb": "AIIMS Bhubaneswar", "zm": 25}, {"lat": 20.273027, "lon": 85.794232, "km": 22.0, "near": "Millenium Hospitals Private Limited", "nm": 59, "zb": "AIIMS Bhubaneswar", "zm": 24}, {"lat": 20.284999, "lon": 85.80778, "km": 24.0, "near": "Police Hospital", "nm": 58, "zb": "AIIMS Bhubaneswar", "zm": 27}, {"lat": 20.29483, "lon": 85.823585, "km": 26.0, "near": "Police Hospital", "nm": 57, "zb": "AIIMS Bhubaneswar", "zm": 25}, {"lat": 20.297076, "lon": 85.834057, "km": 28.0, "near": "Power Hospital", "nm": 60, "zb": "AIIMS Bhubaneswar", "zm": 28}, {"lat": 20.295417, "lon": 85.853127, "km": 30.0, "near": "Hi Tech Medical College, Bhubaneswar", "nm": 62, "zb": "AIIMS Bhubaneswar", "zm": 30}, {"lat": 20.30507, "lon": 85.867888, "km": 32.0, "near": "Hi Tech Medical College, Bhubaneswar", "nm": 61, "zb": "AIIMS Bhubaneswar", "zm": 29}, {"lat": 20.31858, "lon": 85.880164, "km": 34.0, "near": "Primary Health Centre (20.3863, 85.8905)", "nm": 86, "zb": "SCB Medical College Cuttack", "zm": 30}, {"lat": 20.335668, "lon": 85.883442, "km": 36.0, "near": "Primary Health Centre (20.3863, 85.8905)", "nm": 85, "zb": "SCB Medical College Cuttack", "zm": 29}, {"lat": 20.35199, "lon": 85.889337, "km": 38.0, "near": "Primary Health Centre (20.3863, 85.8905)", "nm": 83, "zb": "SCB Medical College Cuttack", "zm": 27}, {"lat": 20.369595, "lon": 85.890736, "km": 40.0, "near": "Primary Health Centre (20.3863, 85.8905)", "nm": 82, "zb": "SCB Medical College Cuttack", "zm": 26}, {"lat": 20.387115, "lon": 85.887462, "km": 42.0, "near": "Primary Health Centre (20.3863, 85.8905)", "nm": 81, "zb": "SCB Medical College Cuttack", "zm": 24}, {"lat": 20.403497, "lon": 85.880394, "km": 44.0, "near": "Sai Kiran Hospital", "nm": 55, "zb": "SCB Medical College Cuttack", "zm": 23}, {"lat": 20.421313, "lon": 85.879777, "km": 46.0, "near": "Krishna Hospital", "nm": 56, "zb": "SCB Medical College Cuttack", "zm": 21}, {"lat": 20.436031, "lon": 85.884437, "km": 48.0, "near": "Krishna Hospital", "nm": 54, "zb": "SCB Medical College Cuttack", "zm": 20}, {"lat": 20.448414, "lon": 85.896586, "km": 50.0, "near": "Krishna Hospital", "nm": 55, "zb": "SCB Medical College Cuttack", "zm": 20}, {"lat": 20.459392, "lon": 85.881402, "km": 52.0, "near": "Children Hospital", "nm": 53, "zb": "SCB Medical College Cuttack", "zm": 20}, {"lat": 20.459084, "lon": 85.895881, "km": 54.0, "near": "Children Hospital", "nm": 54, "zb": "SCB Medical College Cuttack", "zm": 17}, {"lat": 20.46683, "lon": 85.905138, "km": 56.0, "near": "Moon Hospitals Pvt. Ltd.", "nm": 54, "zb": "SCB Medical College Cuttack", "zm": 18}, {"lat": 20.482994, "lon": 85.913534, "km": 58.0, "near": "PHC, Jagatpur", "nm": 74, "zb": "SCB Medical College Cuttack", "zm": 21}, {"lat": 20.497894, "lon": 85.923725, "km": 60.0, "near": "Unique Hospital", "nm": 57, "zb": "SCB Medical College Cuttack", "zm": 23}, {"lat": 20.512468, "lon": 85.931789, "km": 62.0, "near": "UGPHC, Tangi", "nm": 66, "zb": "SCB Medical College Cuttack", "zm": 28}, {"lat": 20.525475, "lon": 85.942375, "km": 64.0, "near": "UGPHC, Tangi", "nm": 64, "zb": "SCB Medical College Cuttack", "zm": 27}, {"lat": 20.53599, "lon": 85.957923, "km": 66.0, "near": "UGPHC, Tangi", "nm": 63, "zb": "SCB Medical College Cuttack", "zm": 26}, {"lat": 20.544544, "lon": 85.974505, "km": 68.0, "near": "UGPHC, Tangi", "nm": 62, "zb": "SCB Medical College Cuttack", "zm": 29}, {"lat": 20.554425, "lon": 85.990331, "km": 70.0, "near": "UGPHC, Tangi", "nm": 60, "zb": "SCB Medical College Cuttack", "zm": 28}, {"lat": 20.563482, "lon": 86.006873, "km": 72.0, "near": "PHC, Chatia", "nm": 94, "zb": "SCB Medical College Cuttack", "zm": 34}, {"lat": 20.573338, "lon": 86.022927, "km": 74.0, "near": "PHC, Chatia", "nm": 93, "zb": "SCB Medical College Cuttack", "zm": 36}, {"lat": 20.585758, "lon": 86.036448, "km": 76.0, "near": "PHC, Chatia", "nm": 91, "zb": "SCB Medical College Cuttack", "zm": 34}, {"lat": 20.596798, "lon": 86.051558, "km": 78.0, "near": "PHC, Chatia", "nm": 90, "zb": "SCB Medical College Cuttack", "zm": 35}, {"lat": 20.611533, "lon": 86.060429, "km": 80.0, "near": "CHC, Barachana", "nm": 94, "zb": "SCB Medical College Cuttack", "zm": 45}, {"lat": 20.620395, "lon": 86.075945, "km": 82.0, "near": "CHC, Barachana", "nm": 92, "zb": "SCB Medical College Cuttack", "zm": 46}, {"lat": 20.633343, "lon": 86.08928, "km": 84.0, "near": "CHC, Barachana", "nm": 91, "zb": "SCB Medical College Cuttack", "zm": 44}, {"lat": 20.646034, "lon": 86.102899, "km": 86.0, "near": "CHC, Barachana", "nm": 89, "zb": "SCB Medical College Cuttack", "zm": 43}, {"lat": 20.658909, "lon": 86.11632, "km": 88.0, "near": "CHC, Barachana", "nm": 88, "zb": "SCB Medical College Cuttack", "zm": 42}, {"lat": 20.672033, "lon": 86.129399, "km": 90.0, "near": "BP Hospital", "nm": 73, "zb": "SCB Medical College Cuttack", "zm": 46}, {"lat": 20.689749, "lon": 86.132441, "km": 92.0, "near": "BP Hospital", "nm": 71, "zb": "SCB Medical College Cuttack", "zm": 45}, {"lat": 20.697337, "lon": 86.137067, "km": 94.0, "near": "BP Hospital", "nm": 73, "zb": "SCB Medical College Cuttack", "zm": 47}, {"lat": 20.70363, "lon": 86.12133, "km": 96.0, "near": "BP Hospital", "nm": 74, "zb": "SCB Medical College Cuttack", "zm": 48}, {"lat": 20.705742, "lon": 86.114714, "km": 98.0, "near": "BP Hospital", "nm": 71, "zb": "SCB Medical College Cuttack", "zm": 46}, {"lat": 20.701011, "lon": 86.133087, "km": 100.0, "near": "BP Hospital", "nm": 71, "zb": "SCB Medical College Cuttack", "zm": 44}, {"lat": 20.717786, "lon": 86.136244, "km": 102.0, "near": "Chandikhol Accident Unit", "nm": 72, "zb": "SCB Medical College Cuttack", "zm": 47}, {"lat": 20.734435, "lon": 86.143218, "km": 104.0, "near": "CHC, Dharmasala", "nm": 104, "zb": "SCB Medical College Cuttack", "zm": 52}, {"lat": 20.7509, "lon": 86.150818, "km": 106.0, "near": "CHC, Dharmasala", "nm": 103, "zb": "SCB Medical College Cuttack", "zm": 51}, {"lat": 20.768237, "lon": 86.152917, "km": 108.0, "near": "CHC, Madhuban", "nm": 117, "zb": "SCB Medical College Cuttack", "zm": 54}, {"lat": 20.785519, "lon": 86.147942, "km": 110.0, "near": "CHC, Madhuban", "nm": 115, "zb": "SCB Medical College Cuttack", "zm": 54}, {"lat": 20.798747, "lon": 86.150569, "km": 112.0, "near": "PHC, Masudpur", "nm": 124, "zb": "SCB Medical College Cuttack", "zm": 61}, {"lat": 20.803075, "lon": 86.169, "km": 114.0, "near": "PHC, Masudpur", "nm": 122, "zb": "SCB Medical College Cuttack", "zm": 60}, {"lat": 20.811823, "lon": 86.185811, "km": 116.0, "near": "PHC, Masudpur", "nm": 121, "zb": "SCB Medical College Cuttack", "zm": 58}, {"lat": 20.821813, "lon": 86.200832, "km": 118.0, "near": "PHC, Masudpur", "nm": 120, "zb": "SCB Medical College Cuttack", "zm": 68}, {"lat": 20.839523, "lon": 86.198956, "km": 120.0, "near": "PHC, Masudpur", "nm": 118, "zb": "SCB Medical College Cuttack", "zm": 67}, {"lat": 20.854332, "lon": 86.202479, "km": 122.0, "near": "PHC, Masudpur", "nm": 117, "zb": "SCB Medical College Cuttack", "zm": 65}, {"lat": 20.870407, "lon": 86.200809, "km": 124.0, "near": "PHC, Masudpur", "nm": 115, "zb": "SCB Medical College Cuttack", "zm": 64}, {"lat": 20.886806, "lon": 86.208716, "km": 126.0, "near": "PHC, Masudpur", "nm": 115, "zb": "SCB Medical College Cuttack", "zm": 63}, {"lat": 20.901859, "lon": 86.219228, "km": 128.0, "near": "PHC, Panokoili", "nm": 123, "zb": "SCB Medical College Cuttack", "zm": 67}, {"lat": 20.915458, "lon": 86.231313, "km": 130.0, "near": "PHC, Panokoili", "nm": 125, "zb": "SCB Medical College Cuttack", "zm": 67}, {"lat": 20.923764, "lon": 86.248078, "km": 132.0, "near": "PHC, Panokoili", "nm": 126, "zb": "SCB Medical College Cuttack", "zm": 68}, {"lat": 20.933867, "lon": 86.263892, "km": 134.0, "near": "PHC, Panokoili", "nm": 127, "zb": "SCB Medical College Cuttack", "zm": 70}, {"lat": 20.932558, "lon": 86.280942, "km": 136.0, "near": "CHC, Bhandaripokhari", "nm": 128, "zb": "SCB Medical College Cuttack", "zm": 80}, {"lat": 20.933512, "lon": 86.29681, "km": 138.0, "near": "CHC, Bhandaripokhari", "nm": 127, "zb": "SCB Medical College Cuttack", "zm": 78}, {"lat": 20.939237, "lon": 86.314785, "km": 140.0, "near": "CHC, Bhandaripokhari", "nm": 125, "zb": "SCB Medical College Cuttack", "zm": 77}, {"lat": 20.9464, "lon": 86.332451, "km": 142.0, "near": "CHC, Bhandaripokhari", "nm": 124, "zb": "SCB Medical College Cuttack", "zm": 81}, {"lat": 20.953883, "lon": 86.349964, "km": 144.0, "near": "CHC, Bhandaripokhari", "nm": 122, "zb": "SCB Medical College Cuttack", "zm": 80}, {"lat": 20.960241, "lon": 86.367762, "km": 146.0, "near": "CHC, Bhandaripokhari", "nm": 122, "zb": "SCB Medical College Cuttack", "zm": 79}, {"lat": 20.964691, "lon": 86.385549, "km": 148.0, "near": "Barikpur Hospital", "nm": 104, "zb": "SCB Medical College Cuttack", "zm": 80}, {"lat": 20.976042, "lon": 86.400487, "km": 150.0, "near": "Barikpur Hospital", "nm": 103, "zb": "SCB Medical College Cuttack", "zm": 83}, {"lat": 20.987265, "lon": 86.41554, "km": 152.0, "near": "Barikpur Hospital", "nm": 101, "zb": "SCB Medical College Cuttack", "zm": 82}, {"lat": 20.998486, "lon": 86.430596, "km": 154.0, "near": "Himadri Hospital", "nm": 108, "zb": "SCB Medical College Cuttack", "zm": 88}, {"lat": 21.010885, "lon": 86.444522, "km": 156.0, "near": "Himadri Hospital", "nm": 106, "zb": "SCB Medical College Cuttack", "zm": 86}, {"lat": 21.023522, "lon": 86.458223, "km": 158.0, "near": "Himadri Hospital", "nm": 105, "zb": "SCB Medical College Cuttack", "zm": 90}, {"lat": 21.035697, "lon": 86.472405, "km": 160.0, "near": "Himadri Hospital", "nm": 103, "zb": "SCB Medical College Cuttack", "zm": 88}, {"lat": 21.048238, "lon": 86.486001, "km": 162.0, "near": "Himadri Hospital", "nm": 102, "zb": "SCB Medical College Cuttack", "zm": 89}, {"lat": 21.057997, "lon": 86.496868, "km": 164.0, "near": "Sai Hospital, Bhadrak", "nm": 101, "zb": "SCB Medical College Cuttack", "zm": 90}], "night": [{"lat": 20.182038, "lon": 85.621964, "km": 0.0, "near": "PHC, Mukundaprasad", "nm": 111, "zb": "AIIMS Bhubaneswar", "zm": 42}, {"lat": 20.188177, "lon": 85.636737, "km": 2.0, "near": "PHC, Mukundaprasad", "nm": 109, "zb": "AIIMS Bhubaneswar", "zm": 40}, {"lat": 20.195062, "lon": 85.653988, "km": 4.0, "near": "PHC, Mukundaprasad", "nm": 115, "zb": "AIIMS Bhubaneswar", "zm": 37}, {"lat": 20.204233, "lon": 85.670298, "km": 6.0, "near": "PHC, Mukundaprasad", "nm": 113, "zb": "AIIMS Bhubaneswar", "zm": 36}, {"lat": 20.208684, "lon": 85.688484, "km": 8.0, "near": "PHC, Retanga", "nm": 114, "zb": "AIIMS Bhubaneswar", "zm": 35}, {"lat": 20.213274, "lon": 85.706898, "km": 10.0, "near": "PHC, Retanga", "nm": 113, "zb": "AIIMS Bhubaneswar", "zm": 33}, {"lat": 20.222196, "lon": 85.723503, "km": 12.0, "near": "PHC, Retanga", "nm": 111, "zb": "AIIMS Bhubaneswar", "zm": 32}, {"lat": 20.231595, "lon": 85.739845, "km": 14.0, "near": "AIIMS Bhubaneswar", "nm": 30, "zb": "AIIMS Bhubaneswar", "zm": 30}, {"lat": 20.240726, "lon": 85.756354, "km": 16.0, "near": "AIIMS Bhubaneswar", "nm": 29, "zb": "AIIMS Bhubaneswar", "zm": 29}, {"lat": 20.244583, "lon": 85.774954, "km": 18.0, "near": "Shrushti Hospital", "nm": 82, "zb": "AIIMS Bhubaneswar", "zm": 29}, {"lat": 20.256299, "lon": 85.78732, "km": 20.0, "near": "Millenium Hospitals Private Limited", "nm": 83, "zb": "AIIMS Bhubaneswar", "zm": 33}, {"lat": 20.273027, "lon": 85.794232, "km": 22.0, "near": "Millenium Hospitals Private Limited", "nm": 81, "zb": "AIIMS Bhubaneswar", "zm": 31}, {"lat": 20.284999, "lon": 85.80778, "km": 24.0, "near": "Police Hospital", "nm": 81, "zb": "AIIMS Bhubaneswar", "zm": 35}, {"lat": 20.29483, "lon": 85.823585, "km": 26.0, "near": "Police Hospital", "nm": 79, "zb": "AIIMS Bhubaneswar", "zm": 33}, {"lat": 20.297076, "lon": 85.834057, "km": 28.0, "near": "Power Hospital", "nm": 83, "zb": "AIIMS Bhubaneswar", "zm": 35}, {"lat": 20.295417, "lon": 85.853127, "km": 30.0, "near": "Hi Tech Medical College, Bhubaneswar", "nm": 86, "zb": "AIIMS Bhubaneswar", "zm": 38}, {"lat": 20.30507, "lon": 85.867888, "km": 32.0, "near": "Hi Tech Medical College, Bhubaneswar", "nm": 84, "zb": "AIIMS Bhubaneswar", "zm": 36}, {"lat": 20.31858, "lon": 85.880164, "km": 34.0, "near": "Primary Health Centre (20.3863, 85.8905)", "nm": 107, "zb": "SCB Medical College Cuttack", "zm": 38}, {"lat": 20.335668, "lon": 85.883442, "km": 36.0, "near": "Primary Health Centre (20.3863, 85.8905)", "nm": 106, "zb": "SCB Medical College Cuttack", "zm": 36}, {"lat": 20.35199, "lon": 85.889337, "km": 38.0, "near": "Primary Health Centre (20.3863, 85.8905)", "nm": 105, "zb": "SCB Medical College Cuttack", "zm": 35}, {"lat": 20.369595, "lon": 85.890736, "km": 40.0, "near": "Primary Health Centre (20.3863, 85.8905)", "nm": 103, "zb": "SCB Medical College Cuttack", "zm": 33}, {"lat": 20.387115, "lon": 85.887462, "km": 42.0, "near": "Primary Health Centre (20.3863, 85.8905)", "nm": 102, "zb": "SCB Medical College Cuttack", "zm": 32}, {"lat": 20.403497, "lon": 85.880394, "km": 44.0, "near": "Sai Kiran Hospital", "nm": 77, "zb": "SCB Medical College Cuttack", "zm": 31}, {"lat": 20.421313, "lon": 85.879777, "km": 46.0, "near": "Krishna Hospital", "nm": 78, "zb": "SCB Medical College Cuttack", "zm": 29}, {"lat": 20.436031, "lon": 85.884437, "km": 48.0, "near": "Krishna Hospital", "nm": 77, "zb": "SCB Medical College Cuttack", "zm": 28}, {"lat": 20.448414, "lon": 85.896586, "km": 50.0, "near": "Krishna Hospital", "nm": 78, "zb": "SCB Medical College Cuttack", "zm": 28}, {"lat": 20.459392, "lon": 85.881402, "km": 52.0, "near": "Children Hospital", "nm": 75, "zb": "SCB Medical College Cuttack", "zm": 27}, {"lat": 20.459084, "lon": 85.895881, "km": 54.0, "near": "Children Hospital", "nm": 76, "zb": "SCB Medical College Cuttack", "zm": 25}, {"lat": 20.46683, "lon": 85.905138, "km": 56.0, "near": "Moon Hospitals Pvt. Ltd.", "nm": 76, "zb": "SCB Medical College Cuttack", "zm": 26}, {"lat": 20.482994, "lon": 85.913534, "km": 58.0, "near": "PHC, Jagatpur", "nm": 96, "zb": "SCB Medical College Cuttack", "zm": 29}, {"lat": 20.497894, "lon": 85.923725, "km": 60.0, "near": "Unique Hospital", "nm": 79, "zb": "SCB Medical College Cuttack", "zm": 31}, {"lat": 20.512468, "lon": 85.931789, "km": 62.0, "near": "UGPHC, Tangi", "nm": 89, "zb": "SCB Medical College Cuttack", "zm": 36}, {"lat": 20.525475, "lon": 85.942375, "km": 64.0, "near": "UGPHC, Tangi", "nm": 87, "zb": "SCB Medical College Cuttack", "zm": 35}, {"lat": 20.53599, "lon": 85.957923, "km": 66.0, "near": "UGPHC, Tangi", "nm": 86, "zb": "SCB Medical College Cuttack", "zm": 33}, {"lat": 20.544544, "lon": 85.974505, "km": 68.0, "near": "UGPHC, Tangi", "nm": 85, "zb": "SCB Medical College Cuttack", "zm": 37}, {"lat": 20.554425, "lon": 85.990331, "km": 70.0, "near": "UGPHC, Tangi", "nm": 83, "zb": "SCB Medical College Cuttack", "zm": 35}, {"lat": 20.563482, "lon": 86.006873, "km": 72.0, "near": "PHC, Chatia", "nm": 116, "zb": "SCB Medical College Cuttack", "zm": 42}, {"lat": 20.573338, "lon": 86.022927, "km": 74.0, "near": "PHC, Chatia", "nm": 114, "zb": "SCB Medical College Cuttack", "zm": 43}, {"lat": 20.585758, "lon": 86.036448, "km": 76.0, "near": "PHC, Chatia", "nm": 113, "zb": "SCB Medical College Cuttack", "zm": 42}, {"lat": 20.596798, "lon": 86.051558, "km": 78.0, "near": "PHC, Chatia", "nm": 112, "zb": "SCB Medical College Cuttack", "zm": 43}, {"lat": 20.611533, "lon": 86.060429, "km": 80.0, "near": "CHC, Barachana", "nm": 117, "zb": "SCB Medical College Cuttack", "zm": 52}, {"lat": 20.620395, "lon": 86.075945, "km": 82.0, "near": "CHC, Barachana", "nm": 115, "zb": "SCB Medical College Cuttack", "zm": 53}, {"lat": 20.633343, "lon": 86.08928, "km": 84.0, "near": "CHC, Barachana", "nm": 114, "zb": "SCB Medical College Cuttack", "zm": 52}, {"lat": 20.646034, "lon": 86.102899, "km": 86.0, "near": "CHC, Barachana", "nm": 112, "zb": "SCB Medical College Cuttack", "zm": 51}, {"lat": 20.658909, "lon": 86.11632, "km": 88.0, "near": "CHC, Barachana", "nm": 111, "zb": "SCB Medical College Cuttack", "zm": 49}, {"lat": 20.672033, "lon": 86.129399, "km": 90.0, "near": "BP Hospital", "nm": 97, "zb": "SCB Medical College Cuttack", "zm": 54}, {"lat": 20.689749, "lon": 86.132441, "km": 92.0, "near": "BP Hospital", "nm": 96, "zb": "SCB Medical College Cuttack", "zm": 52}, {"lat": 20.697337, "lon": 86.137067, "km": 94.0, "near": "BP Hospital", "nm": 98, "zb": "SCB Medical College Cuttack", "zm": 54}, {"lat": 20.70363, "lon": 86.12133, "km": 96.0, "near": "BP Hospital", "nm": 98, "zb": "SCB Medical College Cuttack", "zm": 56}, {"lat": 20.705742, "lon": 86.114714, "km": 98.0, "near": "BP Hospital", "nm": 96, "zb": "SCB Medical College Cuttack", "zm": 53}, {"lat": 20.701011, "lon": 86.133087, "km": 100.0, "near": "BP Hospital", "nm": 95, "zb": "SCB Medical College Cuttack", "zm": 52}, {"lat": 20.717786, "lon": 86.136244, "km": 102.0, "near": "Chandikhol Accident Unit", "nm": 96, "zb": "SCB Medical College Cuttack", "zm": 55}, {"lat": 20.734435, "lon": 86.143218, "km": 104.0, "near": "CHC, Dharmasala", "nm": 128, "zb": "SCB Medical College Cuttack", "zm": 60}, {"lat": 20.7509, "lon": 86.150818, "km": 106.0, "near": "CHC, Dharmasala", "nm": 127, "zb": "SCB Medical College Cuttack", "zm": 59}, {"lat": 20.768237, "lon": 86.152917, "km": 108.0, "near": "CHC, Madhuban", "nm": 141, "zb": "SCB Medical College Cuttack", "zm": 61}, {"lat": 20.785519, "lon": 86.147942, "km": 110.0, "near": "CHC, Madhuban", "nm": 139, "zb": "SCB Medical College Cuttack", "zm": 62}, {"lat": 20.798747, "lon": 86.150569, "km": 112.0, "near": "PHC, Masudpur", "nm": 146, "zb": "SCB Medical College Cuttack", "zm": 69}, {"lat": 20.803075, "lon": 86.169, "km": 114.0, "near": "PHC, Masudpur", "nm": 144, "zb": "SCB Medical College Cuttack", "zm": 67}, {"lat": 20.811823, "lon": 86.185811, "km": 116.0, "near": "PHC, Masudpur", "nm": 143, "zb": "SCB Medical College Cuttack", "zm": 66}, {"lat": 20.821813, "lon": 86.200832, "km": 118.0, "near": "PHC, Masudpur", "nm": 141, "zb": "SCB Medical College Cuttack", "zm": 76}, {"lat": 20.839523, "lon": 86.198956, "km": 120.0, "near": "PHC, Masudpur", "nm": 140, "zb": "SCB Medical College Cuttack", "zm": 74}, {"lat": 20.854332, "lon": 86.202479, "km": 122.0, "near": "PHC, Masudpur", "nm": 138, "zb": "SCB Medical College Cuttack", "zm": 73}, {"lat": 20.870407, "lon": 86.200809, "km": 124.0, "near": "PHC, Masudpur", "nm": 137, "zb": "SCB Medical College Cuttack", "zm": 71}, {"lat": 20.886806, "lon": 86.208716, "km": 126.0, "near": "PHC, Masudpur", "nm": 136, "zb": "SCB Medical College Cuttack", "zm": 71}, {"lat": 20.901859, "lon": 86.219228, "km": 128.0, "near": "PHC, Panokoili", "nm": 145, "zb": "SCB Medical College Cuttack", "zm": 75}, {"lat": 20.915458, "lon": 86.231313, "km": 130.0, "near": "PHC, Panokoili", "nm": 147, "zb": "SCB Medical College Cuttack", "zm": 75}, {"lat": 20.923764, "lon": 86.248078, "km": 132.0, "near": "PHC, Panokoili", "nm": 148, "zb": "SCB Medical College Cuttack", "zm": 76}, {"lat": 20.933867, "lon": 86.263892, "km": 134.0, "near": "PHC, Panokoili", "nm": 149, "zb": "SCB Medical College Cuttack", "zm": 77}, {"lat": 20.932558, "lon": 86.280942, "km": 136.0, "near": "CHC, Bhandaripokhari", "nm": 153, "zb": "SCB Medical College Cuttack", "zm": 87}, {"lat": 20.933512, "lon": 86.29681, "km": 138.0, "near": "CHC, Bhandaripokhari", "nm": 151, "zb": "SCB Medical College Cuttack", "zm": 86}, {"lat": 20.939237, "lon": 86.314785, "km": 140.0, "near": "CHC, Bhandaripokhari", "nm": 150, "zb": "SCB Medical College Cuttack", "zm": 85}, {"lat": 20.9464, "lon": 86.332451, "km": 142.0, "near": "CHC, Bhandaripokhari", "nm": 149, "zb": "SCB Medical College Cuttack", "zm": 89}, {"lat": 20.953883, "lon": 86.349964, "km": 144.0, "near": "CHC, Bhandaripokhari", "nm": 147, "zb": "SCB Medical College Cuttack", "zm": 88}, {"lat": 20.960241, "lon": 86.367762, "km": 146.0, "near": "CHC, Bhandaripokhari", "nm": 147, "zb": "SCB Medical College Cuttack", "zm": 86}, {"lat": 20.964691, "lon": 86.385549, "km": 148.0, "near": "Barikpur Hospital", "nm": 133, "zb": "SCB Medical College Cuttack", "zm": 87}, {"lat": 20.976042, "lon": 86.400487, "km": 150.0, "near": "Barikpur Hospital", "nm": 132, "zb": "SCB Medical College Cuttack", "zm": 91}, {"lat": 20.987265, "lon": 86.41554, "km": 152.0, "near": "Barikpur Hospital", "nm": 130, "zb": "SCB Medical College Cuttack", "zm": 89}, {"lat": 20.998486, "lon": 86.430596, "km": 154.0, "near": "Himadri Hospital", "nm": 137, "zb": "SCB Medical College Cuttack", "zm": 96}, {"lat": 21.010885, "lon": 86.444522, "km": 156.0, "near": "Himadri Hospital", "nm": 135, "zb": "SCB Medical College Cuttack", "zm": 94}, {"lat": 21.023522, "lon": 86.458223, "km": 158.0, "near": "Himadri Hospital", "nm": 134, "zb": "SCB Medical College Cuttack", "zm": 98}, {"lat": 21.035697, "lon": 86.472405, "km": 160.0, "near": "Himadri Hospital", "nm": 132, "zb": "SCB Medical College Cuttack", "zm": 96}, {"lat": 21.048238, "lon": 86.486001, "km": 162.0, "near": "Himadri Hospital", "nm": 131, "zb": "SCB Medical College Cuttack", "zm": 96}, {"lat": 21.057997, "lon": 86.496868, "km": 164.0, "near": "Sai Hospital, Bhadrak", "nm": 131, "zb": "SCB Medical College Cuttack", "zm": 98}], "night_jajpur_upgrade": [{"lat": 20.182038, "lon": 85.621964, "km": 0.0, "near": "PHC, Mukundaprasad", "nm": 111, "zb": "AIIMS Bhubaneswar", "zm": 42}, {"lat": 20.188177, "lon": 85.636737, "km": 2.0, "near": "PHC, Mukundaprasad", "nm": 109, "zb": "AIIMS Bhubaneswar", "zm": 40}, {"lat": 20.195062, "lon": 85.653988, "km": 4.0, "near": "PHC, Mukundaprasad", "nm": 115, "zb": "AIIMS Bhubaneswar", "zm": 37}, {"lat": 20.204233, "lon": 85.670298, "km": 6.0, "near": "PHC, Mukundaprasad", "nm": 113, "zb": "AIIMS Bhubaneswar", "zm": 36}, {"lat": 20.208684, "lon": 85.688484, "km": 8.0, "near": "PHC, Retanga", "nm": 114, "zb": "AIIMS Bhubaneswar", "zm": 35}, {"lat": 20.213274, "lon": 85.706898, "km": 10.0, "near": "PHC, Retanga", "nm": 113, "zb": "AIIMS Bhubaneswar", "zm": 33}, {"lat": 20.222196, "lon": 85.723503, "km": 12.0, "near": "PHC, Retanga", "nm": 111, "zb": "AIIMS Bhubaneswar", "zm": 32}, {"lat": 20.231595, "lon": 85.739845, "km": 14.0, "near": "AIIMS Bhubaneswar", "nm": 30, "zb": "AIIMS Bhubaneswar", "zm": 30}, {"lat": 20.240726, "lon": 85.756354, "km": 16.0, "near": "AIIMS Bhubaneswar", "nm": 29, "zb": "AIIMS Bhubaneswar", "zm": 29}, {"lat": 20.244583, "lon": 85.774954, "km": 18.0, "near": "Shrushti Hospital", "nm": 82, "zb": "AIIMS Bhubaneswar", "zm": 29}, {"lat": 20.256299, "lon": 85.78732, "km": 20.0, "near": "Millenium Hospitals Private Limited", "nm": 83, "zb": "AIIMS Bhubaneswar", "zm": 33}, {"lat": 20.273027, "lon": 85.794232, "km": 22.0, "near": "Millenium Hospitals Private Limited", "nm": 81, "zb": "AIIMS Bhubaneswar", "zm": 31}, {"lat": 20.284999, "lon": 85.80778, "km": 24.0, "near": "Police Hospital", "nm": 81, "zb": "AIIMS Bhubaneswar", "zm": 35}, {"lat": 20.29483, "lon": 85.823585, "km": 26.0, "near": "Police Hospital", "nm": 79, "zb": "AIIMS Bhubaneswar", "zm": 33}, {"lat": 20.297076, "lon": 85.834057, "km": 28.0, "near": "Power Hospital", "nm": 83, "zb": "AIIMS Bhubaneswar", "zm": 35}, {"lat": 20.295417, "lon": 85.853127, "km": 30.0, "near": "Hi Tech Medical College, Bhubaneswar", "nm": 86, "zb": "AIIMS Bhubaneswar", "zm": 38}, {"lat": 20.30507, "lon": 85.867888, "km": 32.0, "near": "Hi Tech Medical College, Bhubaneswar", "nm": 84, "zb": "AIIMS Bhubaneswar", "zm": 36}, {"lat": 20.31858, "lon": 85.880164, "km": 34.0, "near": "Primary Health Centre (20.3863, 85.8905)", "nm": 107, "zb": "SCB Medical College Cuttack", "zm": 38}, {"lat": 20.335668, "lon": 85.883442, "km": 36.0, "near": "Primary Health Centre (20.3863, 85.8905)", "nm": 106, "zb": "SCB Medical College Cuttack", "zm": 36}, {"lat": 20.35199, "lon": 85.889337, "km": 38.0, "near": "Primary Health Centre (20.3863, 85.8905)", "nm": 105, "zb": "SCB Medical College Cuttack", "zm": 35}, {"lat": 20.369595, "lon": 85.890736, "km": 40.0, "near": "Primary Health Centre (20.3863, 85.8905)", "nm": 103, "zb": "SCB Medical College Cuttack", "zm": 33}, {"lat": 20.387115, "lon": 85.887462, "km": 42.0, "near": "Primary Health Centre (20.3863, 85.8905)", "nm": 102, "zb": "SCB Medical College Cuttack", "zm": 32}, {"lat": 20.403497, "lon": 85.880394, "km": 44.0, "near": "Sai Kiran Hospital", "nm": 77, "zb": "SCB Medical College Cuttack", "zm": 31}, {"lat": 20.421313, "lon": 85.879777, "km": 46.0, "near": "Krishna Hospital", "nm": 78, "zb": "SCB Medical College Cuttack", "zm": 29}, {"lat": 20.436031, "lon": 85.884437, "km": 48.0, "near": "Krishna Hospital", "nm": 77, "zb": "SCB Medical College Cuttack", "zm": 28}, {"lat": 20.448414, "lon": 85.896586, "km": 50.0, "near": "Krishna Hospital", "nm": 78, "zb": "SCB Medical College Cuttack", "zm": 28}, {"lat": 20.459392, "lon": 85.881402, "km": 52.0, "near": "Children Hospital", "nm": 75, "zb": "SCB Medical College Cuttack", "zm": 27}, {"lat": 20.459084, "lon": 85.895881, "km": 54.0, "near": "Children Hospital", "nm": 76, "zb": "SCB Medical College Cuttack", "zm": 25}, {"lat": 20.46683, "lon": 85.905138, "km": 56.0, "near": "Moon Hospitals Pvt. Ltd.", "nm": 76, "zb": "SCB Medical College Cuttack", "zm": 26}, {"lat": 20.482994, "lon": 85.913534, "km": 58.0, "near": "PHC, Jagatpur", "nm": 96, "zb": "SCB Medical College Cuttack", "zm": 29}, {"lat": 20.497894, "lon": 85.923725, "km": 60.0, "near": "Unique Hospital", "nm": 79, "zb": "SCB Medical College Cuttack", "zm": 31}, {"lat": 20.512468, "lon": 85.931789, "km": 62.0, "near": "UGPHC, Tangi", "nm": 89, "zb": "SCB Medical College Cuttack", "zm": 36}, {"lat": 20.525475, "lon": 85.942375, "km": 64.0, "near": "UGPHC, Tangi", "nm": 87, "zb": "SCB Medical College Cuttack", "zm": 35}, {"lat": 20.53599, "lon": 85.957923, "km": 66.0, "near": "UGPHC, Tangi", "nm": 86, "zb": "SCB Medical College Cuttack", "zm": 33}, {"lat": 20.544544, "lon": 85.974505, "km": 68.0, "near": "UGPHC, Tangi", "nm": 85, "zb": "SCB Medical College Cuttack", "zm": 37}, {"lat": 20.554425, "lon": 85.990331, "km": 70.0, "near": "UGPHC, Tangi", "nm": 83, "zb": "SCB Medical College Cuttack", "zm": 35}, {"lat": 20.563482, "lon": 86.006873, "km": 72.0, "near": "PHC, Chatia", "nm": 116, "zb": "SCB Medical College Cuttack", "zm": 42}, {"lat": 20.573338, "lon": 86.022927, "km": 74.0, "near": "PHC, Chatia", "nm": 114, "zb": "SCB Medical College Cuttack", "zm": 43}, {"lat": 20.585758, "lon": 86.036448, "km": 76.0, "near": "PHC, Chatia", "nm": 113, "zb": "SCB Medical College Cuttack", "zm": 42}, {"lat": 20.596798, "lon": 86.051558, "km": 78.0, "near": "PHC, Chatia", "nm": 112, "zb": "SCB Medical College Cuttack", "zm": 43}, {"lat": 20.611533, "lon": 86.060429, "km": 80.0, "near": "CHC, Barachana", "nm": 117, "zb": "SCB Medical College Cuttack", "zm": 52}, {"lat": 20.620395, "lon": 86.075945, "km": 82.0, "near": "CHC, Barachana", "nm": 115, "zb": "SCB Medical College Cuttack", "zm": 53}, {"lat": 20.633343, "lon": 86.08928, "km": 84.0, "near": "CHC, Barachana", "nm": 114, "zb": "SCB Medical College Cuttack", "zm": 52}, {"lat": 20.646034, "lon": 86.102899, "km": 86.0, "near": "CHC, Barachana", "nm": 112, "zb": "SCB Medical College Cuttack", "zm": 51}, {"lat": 20.658909, "lon": 86.11632, "km": 88.0, "near": "CHC, Barachana", "nm": 111, "zb": "SCB Medical College Cuttack", "zm": 49}, {"lat": 20.672033, "lon": 86.129399, "km": 90.0, "near": "BP Hospital", "nm": 97, "zb": "SCB Medical College Cuttack", "zm": 54}, {"lat": 20.689749, "lon": 86.132441, "km": 92.0, "near": "BP Hospital", "nm": 96, "zb": "SCB Medical College Cuttack", "zm": 52}, {"lat": 20.697337, "lon": 86.137067, "km": 94.0, "near": "BP Hospital", "nm": 98, "zb": "SCB Medical College Cuttack", "zm": 54}, {"lat": 20.70363, "lon": 86.12133, "km": 96.0, "near": "BP Hospital", "nm": 98, "zb": "SCB Medical College Cuttack", "zm": 56}, {"lat": 20.705742, "lon": 86.114714, "km": 98.0, "near": "BP Hospital", "nm": 96, "zb": "SCB Medical College Cuttack", "zm": 53}, {"lat": 20.701011, "lon": 86.133087, "km": 100.0, "near": "BP Hospital", "nm": 95, "zb": "SCB Medical College Cuttack", "zm": 52}, {"lat": 20.717786, "lon": 86.136244, "km": 102.0, "near": "Chandikhol Accident Unit", "nm": 96, "zb": "SCB Medical College Cuttack", "zm": 55}, {"lat": 20.734435, "lon": 86.143218, "km": 104.0, "near": "CHC, Dharmasala", "nm": 128, "zb": "SCB Medical College Cuttack", "zm": 60}, {"lat": 20.7509, "lon": 86.150818, "km": 106.0, "near": "CHC, Dharmasala", "nm": 127, "zb": "SCB Medical College Cuttack", "zm": 59}, {"lat": 20.768237, "lon": 86.152917, "km": 108.0, "near": "CHC, Madhuban", "nm": 141, "zb": "District Headquarters Hospital, Jajpur", "zm": 58}, {"lat": 20.785519, "lon": 86.147942, "km": 110.0, "near": "CHC, Madhuban", "nm": 139, "zb": "District Headquarters Hospital, Jajpur", "zm": 56}, {"lat": 20.798747, "lon": 86.150569, "km": 112.0, "near": "PHC, Masudpur", "nm": 146, "zb": "District Headquarters Hospital, Jajpur", "zm": 55}, {"lat": 20.803075, "lon": 86.169, "km": 114.0, "near": "PHC, Masudpur", "nm": 144, "zb": "District Headquarters Hospital, Jajpur", "zm": 53}, {"lat": 20.811823, "lon": 86.185811, "km": 116.0, "near": "PHC, Masudpur", "nm": 143, "zb": "District Headquarters Hospital, Jajpur", "zm": 52}, {"lat": 20.821813, "lon": 86.200832, "km": 118.0, "near": "PHC, Masudpur", "nm": 141, "zb": "District Headquarters Hospital, Jajpur", "zm": 54}, {"lat": 20.839523, "lon": 86.198956, "km": 120.0, "near": "PHC, Masudpur", "nm": 140, "zb": "District Headquarters Hospital, Jajpur", "zm": 53}, {"lat": 20.854332, "lon": 86.202479, "km": 122.0, "near": "PHC, Masudpur", "nm": 138, "zb": "District Headquarters Hospital, Jajpur", "zm": 52}, {"lat": 20.870407, "lon": 86.200809, "km": 124.0, "near": "PHC, Masudpur", "nm": 137, "zb": "District Headquarters Hospital, Jajpur", "zm": 50}, {"lat": 20.886806, "lon": 86.208716, "km": 126.0, "near": "PHC, Masudpur", "nm": 136, "zb": "District Headquarters Hospital, Jajpur", "zm": 49}, {"lat": 20.901859, "lon": 86.219228, "km": 128.0, "near": "PHC, Panokoili", "nm": 145, "zb": "District Headquarters Hospital, Jajpur", "zm": 47}, {"lat": 20.915458, "lon": 86.231313, "km": 130.0, "near": "PHC, Panokoili", "nm": 147, "zb": "District Headquarters Hospital, Jajpur", "zm": 46}, {"lat": 20.923764, "lon": 86.248078, "km": 132.0, "near": "PHC, Panokoili", "nm": 148, "zb": "District Headquarters Hospital, Jajpur", "zm": 45}, {"lat": 20.933867, "lon": 86.263892, "km": 134.0, "near": "PHC, Panokoili", "nm": 149, "zb": "District Headquarters Hospital, Jajpur", "zm": 46}, {"lat": 20.932558, "lon": 86.280942, "km": 136.0, "near": "CHC, Bhandaripokhari", "nm": 153, "zb": "District Headquarters Hospital, Jajpur", "zm": 51}, {"lat": 20.933512, "lon": 86.29681, "km": 138.0, "near": "CHC, Bhandaripokhari", "nm": 151, "zb": "District Headquarters Hospital, Jajpur", "zm": 49}, {"lat": 20.939237, "lon": 86.314785, "km": 140.0, "near": "CHC, Bhandaripokhari", "nm": 150, "zb": "District Headquarters Hospital, Jajpur", "zm": 48}, {"lat": 20.9464, "lon": 86.332451, "km": 142.0, "near": "CHC, Bhandaripokhari", "nm": 149, "zb": "District Headquarters Hospital, Jajpur", "zm": 53}, {"lat": 20.953883, "lon": 86.349964, "km": 144.0, "near": "CHC, Bhandaripokhari", "nm": 147, "zb": "District Headquarters Hospital, Jajpur", "zm": 52}, {"lat": 20.960241, "lon": 86.367762, "km": 146.0, "near": "CHC, Bhandaripokhari", "nm": 147, "zb": "District Headquarters Hospital, Jajpur", "zm": 50}, {"lat": 20.964691, "lon": 86.385549, "km": 148.0, "near": "Barikpur Hospital", "nm": 133, "zb": "District Headquarters Hospital, Jajpur", "zm": 52}, {"lat": 20.976042, "lon": 86.400487, "km": 150.0, "near": "Barikpur Hospital", "nm": 132, "zb": "District Headquarters Hospital, Jajpur", "zm": 55}, {"lat": 20.987265, "lon": 86.41554, "km": 152.0, "near": "Barikpur Hospital", "nm": 130, "zb": "District Headquarters Hospital, Jajpur", "zm": 54}, {"lat": 20.998486, "lon": 86.430596, "km": 154.0, "near": "Himadri Hospital", "nm": 137, "zb": "District Headquarters Hospital, Jajpur", "zm": 60}, {"lat": 21.010885, "lon": 86.444522, "km": 156.0, "near": "Himadri Hospital", "nm": 135, "zb": "District Headquarters Hospital, Jajpur", "zm": 58}, {"lat": 21.023522, "lon": 86.458223, "km": 158.0, "near": "Himadri Hospital", "nm": 134, "zb": "District Headquarters Hospital, Jajpur", "zm": 62}, {"lat": 21.035697, "lon": 86.472405, "km": 160.0, "near": "Himadri Hospital", "nm": 132, "zb": "District Headquarters Hospital, Jajpur", "zm": 60}, {"lat": 21.048238, "lon": 86.486001, "km": 162.0, "near": "Himadri Hospital", "nm": 131, "zb": "District Headquarters Hospital, Jajpur", "zm": 60}, {"lat": 21.057997, "lon": 86.496868, "km": 164.0, "near": "Sai Hospital, Bhadrak", "nm": 131, "zb": "District Headquarters Hospital, Jajpur", "zm": 62}]}, H=[{"name": "AIIMS Bhubaneswar", "lat": 20.23, "lon": 85.7779, "tier": "L1", "verified": "yes"}, {"name": "SCB Medical College Cuttack", "lat": 20.4734, "lon": 85.891, "tier": "L1", "verified": "yes"}, {"name": "Capital Hospital Bhubaneswar", "lat": 20.2608, "lon": 85.8221, "tier": "L2", "verified": "partial"}, {"name": "Ashwini Hospital Cuttack", "lat": 20.4737, "lon": 85.8494, "tier": "L2", "verified": "yes"}, {"name": "Janasevak Hospital", "lat": 20.528229, "lon": 85.91627, "tier": "H", "verified": "no"}, {"name": "Government Hospital, Bhatimunda", "lat": 20.538162, "lon": 86.019021, "tier": "H", "verified": "no"}, {"name": "UGPHC, Tangi", "lat": 20.561735, "lon": 85.985853, "tier": "H", "verified": "no"}, {"name": "PHC, Samsarpur", "lat": 20.604058, "lon": 86.103276, "tier": "PHC", "verified": "no"}, {"name": "PHC, Chatia", "lat": 20.610418, "lon": 86.058491, "tier": "PHC", "verified": "no"}, {"name": "CHC, Barachana", "lat": 20.66703, "lon": 86.119178, "tier": "CHC", "verified": "no"}, {"name": "BP Hospital", "lat": 20.700909, "lon": 86.131651, "tier": "H", "verified": "no"}, {"name": "Chandikhol Accident Unit", "lat": 20.710142, "lon": 86.136287, "tier": "H", "verified": "no"}, {"name": "CHC, Dharmasala", "lat": 20.778155, "lon": 86.16363, "tier": "CHC", "verified": "no"}, {"name": "CHC, Madhuban", "lat": 20.831746, "lon": 86.164919, "tier": "CHC", "verified": "no"}, {"name": "PHC, Masudpur", "lat": 20.853993, "lon": 86.204827, "tier": "PHC", "verified": "no"}, {"name": "Government Hospital, Manjuri", "lat": 20.916075, "lon": 86.327187, "tier": "H", "verified": "no"}, {"name": "PHC, Panokoili", "lat": 20.91914, "lon": 86.230453, "tier": "PHC", "verified": "no"}, {"name": "CHC, Bhandaripokhari", "lat": 20.962245, "lon": 86.366006, "tier": "CHC", "verified": "no"}, {"name": "Barikpur Hospital", "lat": 20.990747, "lon": 86.419158, "tier": "H", "verified": "no"}, {"name": "Himadri Hospital", "lat": 21.041842, "lon": 86.489478, "tier": "H", "verified": "no"}, {"name": "Sai Hospital, Bhadrak", "lat": 21.052975, "lon": 86.493169, "tier": "H", "verified": "no"}, {"name": "Shrushti Hospital", "lat": 20.262487, "lon": 85.795543, "tier": "H", "verified": "no"}, {"name": "Baramunda Hospital", "lat": 20.272165, "lon": 85.802735, "tier": "H", "verified": "no"}, {"name": "Millenium Hospitals Private Limited", "lat": 20.285972, "lon": 85.807323, "tier": "H", "verified": "no"}, {"name": "Urban Primary Health Centre (20.2910, 85.8501)", "lat": 20.291039, "lon": 85.850058, "tier": "PHC", "verified": "no"}, {"name": "Police Hospital", "lat": 20.293741, "lon": 85.825906, "tier": "H", "verified": "no"}, {"name": "Power Hospital", "lat": 20.294089, "lon": 85.83659, "tier": "H", "verified": "no"}, {"name": "Hi Tech Medical College, Bhubaneswar", "lat": 20.303907, "lon": 85.87846, "tier": "H", "verified": "no"}, {"name": "Urban Primary Health Centre (20.3731, 85.8946)", "lat": 20.373068, "lon": 85.894585, "tier": "PHC", "verified": "no"}, {"name": "Primary Health Centre (20.3863, 85.8905)", "lat": 20.386322, "lon": 85.890451, "tier": "PHC", "verified": "no"}, {"name": "Sai Kiran Hospital", "lat": 20.41372, "lon": 85.879606, "tier": "H", "verified": "no"}, {"name": "Krishna Hospital", "lat": 20.447927, "lon": 85.89707, "tier": "H", "verified": "no"}, {"name": "Revenshaw Dispensary", "lat": 20.460943, "lon": 85.896636, "tier": "H", "verified": "no"}, {"name": "Children Hospital", "lat": 20.463278, "lon": 85.882982, "tier": "H", "verified": "no"}, {"name": "Moon Hospitals Pvt. Ltd.", "lat": 20.463793, "lon": 85.91097, "tier": "H", "verified": "no"}, {"name": "Sadguru Medical And Research Centre Pvt Ltd", "lat": 20.495181, "lon": 85.932342, "tier": "H", "verified": "no"}, {"name": "PHC, Jagatpur", "lat": 20.496136, "lon": 85.912343, "tier": "PHC", "verified": "no"}, {"name": "Unique Hospital", "lat": 20.510679, "lon": 85.914598, "tier": "H", "verified": "no"}, {"name": "Kalinga Hospital", "lat": 20.165617, "lon": 85.696234, "tier": "H", "verified": "no"}, {"name": "PHC, Mukundaprasad", "lat": 20.182236, "lon": 85.639702, "tier": "PHC", "verified": "no"}, {"name": "PHC, Retanga", "lat": 20.202941, "lon": 85.759456, "tier": "PHC", "verified": "no"}, {"name": "PHC, Nrutanga", "lat": 20.572432, "lon": 86.140894, "tier": "PHC", "verified": "no"}, {"name": "Primary Health Centre (20.5906, 86.1716)", "lat": 20.590641, "lon": 86.171627, "tier": "PHC", "verified": "no"}, {"name": "PHC, Jenapur", "lat": 20.59911, "lon": 86.121373, "tier": "PHC", "verified": "no"}, {"name": "PHC, Birupagenguti", "lat": 20.676759, "lon": 86.20602, "tier": "PHC", "verified": "no"}, {"name": "PHC, Arabala", "lat": 20.701123, "lon": 86.246358, "tier": "PHC", "verified": "no"}, {"name": "PHC, Kotapur", "lat": 20.708925, "lon": 86.22622, "tier": "PHC", "verified": "no"}, {"name": "PHC, Aruha", "lat": 20.734872, "lon": 86.101097, "tier": "PHC", "verified": "no"}, {"name": "PHC, Brahambarada", "lat": 20.741571, "lon": 86.231648, "tier": "PHC", "verified": "no"}, {"name": "PHC, Kundapatna", "lat": 20.767648, "lon": 86.210374, "tier": "PHC", "verified": "no"}, {"name": "PHC, Sujanpur", "lat": 20.772722, "lon": 86.284768, "tier": "PHC", "verified": "no"}, {"name": "District Headquarters Hospital, Jajpur", "lat": 20.849463, "lon": 86.329016, "tier": "DH", "verified": "no"}, {"name": "PHC, Dehudi Anandpur(N)", "lat": 20.866891, "lon": 86.384777, "tier": "PHC", "verified": "no"}, {"name": "PHC, Laxminagar", "lat": 20.899629, "lon": 86.139008, "tier": "PHC", "verified": "no"}, {"name": "PHC, Sankhachila", "lat": 20.905707, "lon": 86.15081, "tier": "PHC", "verified": "no"}, {"name": "CHC, Dhamnagar", "lat": 20.910891, "lon": 86.440549, "tier": "CHC", "verified": "no"}];
-const map=L.map('m').setView([20.62,86.05],9);
-const g=L.layerGroup().addTo(map), routeLayer=L.layerGroup().addTo(map);
-L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'&copy; OpenStreetMap contributors'}).addTo(map);
 
-const hCol={L1:'#2563eb',L2:'#0d9488',DH:'#a855f7',CHC:'#9ca3af',PHC:'#6b7280',H:'#9ca3af'};
-H.forEach(h=>{
-  const major=(h.tier==='L1'||h.tier==='L2'||h.tier==='DH');
-  L.circleMarker([h.lat,h.lon],{radius:major?8:4.5,color:'#fff',weight:1.5,fillColor:hCol[h.tier]||'#6b7280',fillOpacity:.95})
-   .bindPopup(`<b>${h.name}</b><br>Tier: <b>${h.tier}</b> | Verified: <b>${h.verified}</b>`).addTo(map);
-});
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script>
+    (function () {
+      "use strict";
 
-let currentShift='day';
-function show(k){
-  if(!D[k]) return;
-  currentShift=(k==='day')?'day':'night';
-  ['b-day','b-night','b-up'].forEach(id=>document.getElementById(id).classList.remove('active'));
-  document.getElementById(k==='day'?'b-day':k==='night'?'b-night':'b-up').classList.add('active');
-  g.clearLayers();
-  D[k].forEach(p=>L.circleMarker([p.lat,p.lon],{
-    radius:5.5,color:p.zm<=45?'#16a34a':p.zm<=60?'#f59e0b':'#dc2626',fillOpacity:.8,weight:1
-  }).bindPopup(`<b>NH-16 km ${p.km}</b><br><b>Nearest:</b> ${p.near} (${p.nm} min)<br><b>ZeroBounce:</b> ${p.zb} (${p.zm} min)`).addTo(g));
-}
+      const D = {"day": [{"lat": 20.182038, "lon": 85.621964, "km": 0.0, "near": "PHC, Mukundaprasad", "nm": 89, "zb": "AIIMS Bhubaneswar", "zm": 34}, {"lat": 20.188177, "lon": 85.636737, "km": 2.0, "near": "PHC, Mukundaprasad", "nm": 87, "zb": "AIIMS Bhubaneswar", "zm": 32}, {"lat": 20.195062, "lon": 85.653988, "km": 4.0, "near": "PHC, Mukundaprasad", "nm": 93, "zb": "AIIMS Bhubaneswar", "zm": 30}, {"lat": 20.204233, "lon": 85.670298, "km": 6.0, "near": "PHC, Mukundaprasad", "nm": 92, "zb": "AIIMS Bhubaneswar", "zm": 28}, {"lat": 20.208684, "lon": 85.688484, "km": 8.0, "near": "PHC, Retanga", "nm": 93, "zb": "AIIMS Bhubaneswar", "zm": 27}, {"lat": 20.213274, "lon": 85.706898, "km": 10.0, "near": "PHC, Retanga", "nm": 91, "zb": "AIIMS Bhubaneswar", "zm": 26}, {"lat": 20.222196, "lon": 85.723503, "km": 12.0, "near": "PHC, Retanga", "nm": 90, "zb": "AIIMS Bhubaneswar", "zm": 24}, {"lat": 20.231595, "lon": 85.739845, "km": 14.0, "near": "AIIMS Bhubaneswar", "nm": 23, "zb": "AIIMS Bhubaneswar", "zm": 23}, {"lat": 20.240726, "lon": 85.756354, "km": 16.0, "near": "AIIMS Bhubaneswar", "nm": 21, "zb": "AIIMS Bhubaneswar", "zm": 21}, {"lat": 20.244583, "lon": 85.774954, "km": 18.0, "near": "Shrushti Hospital", "nm": 60, "zb": "AIIMS Bhubaneswar", "zm": 22}, {"lat": 20.256299, "lon": 85.78732, "km": 20.0, "near": "Millenium Hospitals Private Limited", "nm": 60, "zb": "AIIMS Bhubaneswar", "zm": 25}, {"lat": 20.273027, "lon": 85.794232, "km": 22.0, "near": "Millenium Hospitals Private Limited", "nm": 59, "zb": "AIIMS Bhubaneswar", "zm": 24}, {"lat": 20.284999, "lon": 85.80778, "km": 24.0, "near": "Police Hospital", "nm": 58, "zb": "AIIMS Bhubaneswar", "zm": 27}, {"lat": 20.29483, "lon": 85.823585, "km": 26.0, "near": "Police Hospital", "nm": 57, "zb": "AIIMS Bhubaneswar", "zm": 25}, {"lat": 20.297076, "lon": 85.834057, "km": 28.0, "near": "Power Hospital", "nm": 60, "zb": "AIIMS Bhubaneswar", "zm": 28}, {"lat": 20.295417, "lon": 85.853127, "km": 30.0, "near": "Hi Tech Medical College, Bhubaneswar", "nm": 62, "zb": "AIIMS Bhubaneswar", "zm": 30}, {"lat": 20.30507, "lon": 85.867888, "km": 32.0, "near": "Hi Tech Medical College, Bhubaneswar", "nm": 61, "zb": "AIIMS Bhubaneswar", "zm": 29}, {"lat": 20.31858, "lon": 85.880164, "km": 34.0, "near": "Primary Health Centre (20.3863, 85.8905)", "nm": 86, "zb": "SCB Medical College Cuttack", "zm": 30}, {"lat": 20.335668, "lon": 85.883442, "km": 36.0, "near": "Primary Health Centre (20.3863, 85.8905)", "nm": 85, "zb": "SCB Medical College Cuttack", "zm": 29}, {"lat": 20.35199, "lon": 85.889337, "km": 38.0, "near": "Primary Health Centre (20.3863, 85.8905)", "nm": 83, "zb": "SCB Medical College Cuttack", "zm": 27}, {"lat": 20.369595, "lon": 85.890736, "km": 40.0, "near": "Primary Health Centre (20.3863, 85.8905)", "nm": 82, "zb": "SCB Medical College Cuttack", "zm": 26}, {"lat": 20.387115, "lon": 85.887462, "km": 42.0, "near": "Primary Health Centre (20.3863, 85.8905)", "nm": 81, "zb": "SCB Medical College Cuttack", "zm": 24}, {"lat": 20.403497, "lon": 85.880394, "km": 44.0, "near": "Sai Kiran Hospital", "nm": 55, "zb": "SCB Medical College Cuttack", "zm": 23}, {"lat": 20.421313, "lon": 85.879777, "km": 46.0, "near": "Krishna Hospital", "nm": 56, "zb": "SCB Medical College Cuttack", "zm": 21}, {"lat": 20.436031, "lon": 85.884437, "km": 48.0, "near": "Krishna Hospital", "nm": 54, "zb": "SCB Medical College Cuttack", "zm": 20}, {"lat": 20.448414, "lon": 85.896586, "km": 50.0, "near": "Krishna Hospital", "nm": 55, "zb": "SCB Medical College Cuttack", "zm": 20}, {"lat": 20.459392, "lon": 85.881402, "km": 52.0, "near": "Children Hospital", "nm": 53, "zb": "SCB Medical College Cuttack", "zm": 20}, {"lat": 20.459084, "lon": 85.895881, "km": 54.0, "near": "Children Hospital", "nm": 54, "zb": "SCB Medical College Cuttack", "zm": 17}, {"lat": 20.46683, "lon": 85.905138, "km": 56.0, "near": "Moon Hospitals Pvt. Ltd.", "nm": 54, "zb": "SCB Medical College Cuttack", "zm": 18}, {"lat": 20.482994, "lon": 85.913534, "km": 58.0, "near": "PHC, Jagatpur", "nm": 74, "zb": "SCB Medical College Cuttack", "zm": 21}, {"lat": 20.497894, "lon": 85.923725, "km": 60.0, "near": "Unique Hospital", "nm": 57, "zb": "SCB Medical College Cuttack", "zm": 23}, {"lat": 20.512468, "lon": 85.931789, "km": 62.0, "near": "UGPHC, Tangi", "nm": 66, "zb": "SCB Medical College Cuttack", "zm": 28}, {"lat": 20.525475, "lon": 85.942375, "km": 64.0, "near": "UGPHC, Tangi", "nm": 64, "zb": "SCB Medical College Cuttack", "zm": 27}, {"lat": 20.53599, "lon": 85.957923, "km": 66.0, "near": "UGPHC, Tangi", "nm": 63, "zb": "SCB Medical College Cuttack", "zm": 26}, {"lat": 20.544544, "lon": 85.974505, "km": 68.0, "near": "UGPHC, Tangi", "nm": 62, "zb": "SCB Medical College Cuttack", "zm": 29}, {"lat": 20.554425, "lon": 85.990331, "km": 70.0, "near": "UGPHC, Tangi", "nm": 60, "zb": "SCB Medical College Cuttack", "zm": 28}, {"lat": 20.563482, "lon": 86.006873, "km": 72.0, "near": "PHC, Chatia", "nm": 94, "zb": "SCB Medical College Cuttack", "zm": 34}, {"lat": 20.573338, "lon": 86.022927, "km": 74.0, "near": "PHC, Chatia", "nm": 93, "zb": "SCB Medical College Cuttack", "zm": 36}, {"lat": 20.585758, "lon": 86.036448, "km": 76.0, "near": "PHC, Chatia", "nm": 91, "zb": "SCB Medical College Cuttack", "zm": 34}, {"lat": 20.596798, "lon": 86.051558, "km": 78.0, "near": "PHC, Chatia", "nm": 90, "zb": "SCB Medical College Cuttack", "zm": 35}, {"lat": 20.611533, "lon": 86.060429, "km": 80.0, "near": "CHC, Barachana", "nm": 94, "zb": "SCB Medical College Cuttack", "zm": 45}, {"lat": 20.620395, "lon": 86.075945, "km": 82.0, "near": "CHC, Barachana", "nm": 92, "zb": "SCB Medical College Cuttack", "zm": 46}, {"lat": 20.633343, "lon": 86.08928, "km": 84.0, "near": "CHC, Barachana", "nm": 91, "zb": "SCB Medical College Cuttack", "zm": 44}, {"lat": 20.646034, "lon": 86.102899, "km": 86.0, "near": "CHC, Barachana", "nm": 89, "zb": "SCB Medical College Cuttack", "zm": 43}, {"lat": 20.658909, "lon": 86.11632, "km": 88.0, "near": "CHC, Barachana", "nm": 88, "zb": "SCB Medical College Cuttack", "zm": 42}, {"lat": 20.672033, "lon": 86.129399, "km": 90.0, "near": "BP Hospital", "nm": 73, "zb": "SCB Medical College Cuttack", "zm": 46}, {"lat": 20.689749, "lon": 86.132441, "km": 92.0, "near": "BP Hospital", "nm": 71, "zb": "SCB Medical College Cuttack", "zm": 45}, {"lat": 20.697337, "lon": 86.137067, "km": 94.0, "near": "BP Hospital", "nm": 73, "zb": "SCB Medical College Cuttack", "zm": 47}, {"lat": 20.70363, "lon": 86.12133, "km": 96.0, "near": "BP Hospital", "nm": 74, "zb": "SCB Medical College Cuttack", "zm": 48}, {"lat": 20.705742, "lon": 86.114714, "km": 98.0, "near": "BP Hospital", "nm": 71, "zb": "SCB Medical College Cuttack", "zm": 46}, {"lat": 20.701011, "lon": 86.133087, "km": 100.0, "near": "BP Hospital", "nm": 71, "zb": "SCB Medical College Cuttack", "zm": 44}, {"lat": 20.717786, "lon": 86.136244, "km": 102.0, "near": "Chandikhol Accident Unit", "nm": 72, "zb": "SCB Medical College Cuttack", "zm": 47}, {"lat": 20.734435, "lon": 86.143218, "km": 104.0, "near": "CHC, Dharmasala", "nm": 104, "zb": "SCB Medical College Cuttack", "zm": 52}, {"lat": 20.7509, "lon": 86.150818, "km": 106.0, "near": "CHC, Dharmasala", "nm": 103, "zb": "SCB Medical College Cuttack", "zm": 51}, {"lat": 20.768237, "lon": 86.152917, "km": 108.0, "near": "CHC, Madhuban", "nm": 117, "zb": "SCB Medical College Cuttack", "zm": 54}, {"lat": 20.785519, "lon": 86.147942, "km": 110.0, "near": "CHC, Madhuban", "nm": 115, "zb": "SCB Medical College Cuttack", "zm": 54}, {"lat": 20.798747, "lon": 86.150569, "km": 112.0, "near": "PHC, Masudpur", "nm": 124, "zb": "SCB Medical College Cuttack", "zm": 61}, {"lat": 20.803075, "lon": 86.169, "km": 114.0, "near": "PHC, Masudpur", "nm": 122, "zb": "SCB Medical College Cuttack", "zm": 60}, {"lat": 20.811823, "lon": 86.185811, "km": 116.0, "near": "PHC, Masudpur", "nm": 121, "zb": "SCB Medical College Cuttack", "zm": 58}, {"lat": 20.821813, "lon": 86.200832, "km": 118.0, "near": "PHC, Masudpur", "nm": 120, "zb": "SCB Medical College Cuttack", "zm": 68}, {"lat": 20.839523, "lon": 86.198956, "km": 120.0, "near": "PHC, Masudpur", "nm": 118, "zb": "SCB Medical College Cuttack", "zm": 67}, {"lat": 20.854332, "lon": 86.202479, "km": 122.0, "near": "PHC, Masudpur", "nm": 117, "zb": "SCB Medical College Cuttack", "zm": 65}, {"lat": 20.870407, "lon": 86.200809, "km": 124.0, "near": "PHC, Masudpur", "nm": 115, "zb": "SCB Medical College Cuttack", "zm": 64}, {"lat": 20.886806, "lon": 86.208716, "km": 126.0, "near": "PHC, Masudpur", "nm": 115, "zb": "SCB Medical College Cuttack", "zm": 63}, {"lat": 20.901859, "lon": 86.219228, "km": 128.0, "near": "PHC, Panokoili", "nm": 123, "zb": "SCB Medical College Cuttack", "zm": 67}, {"lat": 20.915458, "lon": 86.231313, "km": 130.0, "near": "PHC, Panokoili", "nm": 125, "zb": "SCB Medical College Cuttack", "zm": 67}, {"lat": 20.923764, "lon": 86.248078, "km": 132.0, "near": "PHC, Panokoili", "nm": 126, "zb": "SCB Medical College Cuttack", "zm": 68}, {"lat": 20.933867, "lon": 86.263892, "km": 134.0, "near": "PHC, Panokoili", "nm": 127, "zb": "SCB Medical College Cuttack", "zm": 70}, {"lat": 20.932558, "lon": 86.280942, "km": 136.0, "near": "CHC, Bhandaripokhari", "nm": 128, "zb": "SCB Medical College Cuttack", "zm": 80}, {"lat": 20.933512, "lon": 86.29681, "km": 138.0, "near": "CHC, Bhandaripokhari", "nm": 127, "zb": "SCB Medical College Cuttack", "zm": 78}, {"lat": 20.939237, "lon": 86.314785, "km": 140.0, "near": "CHC, Bhandaripokhari", "nm": 125, "zb": "SCB Medical College Cuttack", "zm": 77}, {"lat": 20.9464, "lon": 86.332451, "km": 142.0, "near": "CHC, Bhandaripokhari", "nm": 124, "zb": "SCB Medical College Cuttack", "zm": 81}, {"lat": 20.953883, "lon": 86.349964, "km": 144.0, "near": "CHC, Bhandaripokhari", "nm": 122, "zb": "SCB Medical College Cuttack", "zm": 80}, {"lat": 20.960241, "lon": 86.367762, "km": 146.0, "near": "CHC, Bhandaripokhari", "nm": 122, "zb": "SCB Medical College Cuttack", "zm": 79}, {"lat": 20.964691, "lon": 86.385549, "km": 148.0, "near": "Barikpur Hospital", "nm": 104, "zb": "SCB Medical College Cuttack", "zm": 80}, {"lat": 20.976042, "lon": 86.400487, "km": 150.0, "near": "Barikpur Hospital", "nm": 103, "zb": "SCB Medical College Cuttack", "zm": 83}, {"lat": 20.987265, "lon": 86.41554, "km": 152.0, "near": "Barikpur Hospital", "nm": 101, "zb": "SCB Medical College Cuttack", "zm": 82}, {"lat": 20.998486, "lon": 86.430596, "km": 154.0, "near": "Himadri Hospital", "nm": 108, "zb": "SCB Medical College Cuttack", "zm": 88}, {"lat": 21.010885, "lon": 86.444522, "km": 156.0, "near": "Himadri Hospital", "nm": 106, "zb": "SCB Medical College Cuttack", "zm": 86}, {"lat": 21.023522, "lon": 86.458223, "km": 158.0, "near": "Himadri Hospital", "nm": 105, "zb": "SCB Medical College Cuttack", "zm": 90}, {"lat": 21.035697, "lon": 86.472405, "km": 160.0, "near": "Himadri Hospital", "nm": 103, "zb": "SCB Medical College Cuttack", "zm": 88}, {"lat": 21.048238, "lon": 86.486001, "km": 162.0, "near": "Himadri Hospital", "nm": 102, "zb": "SCB Medical College Cuttack", "zm": 89}, {"lat": 21.057997, "lon": 86.496868, "km": 164.0, "near": "Sai Hospital, Bhadrak", "nm": 101, "zb": "SCB Medical College Cuttack", "zm": 90}], "night": [{"lat": 20.182038, "lon": 85.621964, "km": 0.0, "near": "PHC, Mukundaprasad", "nm": 111, "zb": "AIIMS Bhubaneswar", "zm": 42}, {"lat": 20.188177, "lon": 85.636737, "km": 2.0, "near": "PHC, Mukundaprasad", "nm": 109, "zb": "AIIMS Bhubaneswar", "zm": 40}, {"lat": 20.195062, "lon": 85.653988, "km": 4.0, "near": "PHC, Mukundaprasad", "nm": 115, "zb": "AIIMS Bhubaneswar", "zm": 37}, {"lat": 20.204233, "lon": 85.670298, "km": 6.0, "near": "PHC, Mukundaprasad", "nm": 113, "zb": "AIIMS Bhubaneswar", "zm": 36}, {"lat": 20.208684, "lon": 85.688484, "km": 8.0, "near": "PHC, Retanga", "nm": 114, "zb": "AIIMS Bhubaneswar", "zm": 35}, {"lat": 20.213274, "lon": 85.706898, "km": 10.0, "near": "PHC, Retanga", "nm": 113, "zb": "AIIMS Bhubaneswar", "zm": 33}, {"lat": 20.222196, "lon": 85.723503, "km": 12.0, "near": "PHC, Retanga", "nm": 111, "zb": "AIIMS Bhubaneswar", "zm": 32}, {"lat": 20.231595, "lon": 85.739845, "km": 14.0, "near": "AIIMS Bhubaneswar", "nm": 30, "zb": "AIIMS Bhubaneswar", "zm": 30}, {"lat": 20.240726, "lon": 85.756354, "km": 16.0, "near": "AIIMS Bhubaneswar", "nm": 29, "zb": "AIIMS Bhubaneswar", "zm": 29}, {"lat": 20.244583, "lon": 85.774954, "km": 18.0, "near": "Shrushti Hospital", "nm": 82, "zb": "AIIMS Bhubaneswar", "zm": 29}, {"lat": 20.256299, "lon": 85.78732, "km": 20.0, "near": "Millenium Hospitals Private Limited", "nm": 83, "zb": "AIIMS Bhubaneswar", "zm": 33}, {"lat": 20.273027, "lon": 85.794232, "km": 22.0, "near": "Millenium Hospitals Private Limited", "nm": 81, "zb": "AIIMS Bhubaneswar", "zm": 31}, {"lat": 20.284999, "lon": 85.80778, "km": 24.0, "near": "Police Hospital", "nm": 81, "zb": "AIIMS Bhubaneswar", "zm": 35}, {"lat": 20.29483, "lon": 85.823585, "km": 26.0, "near": "Police Hospital", "nm": 79, "zb": "AIIMS Bhubaneswar", "zm": 33}, {"lat": 20.297076, "lon": 85.834057, "km": 28.0, "near": "Power Hospital", "nm": 83, "zb": "AIIMS Bhubaneswar", "zm": 35}, {"lat": 20.295417, "lon": 85.853127, "km": 30.0, "near": "Hi Tech Medical College, Bhubaneswar", "nm": 86, "zb": "AIIMS Bhubaneswar", "zm": 38}, {"lat": 20.30507, "lon": 85.867888, "km": 32.0, "near": "Hi Tech Medical College, Bhubaneswar", "nm": 84, "zb": "AIIMS Bhubaneswar", "zm": 36}, {"lat": 20.31858, "lon": 85.880164, "km": 34.0, "near": "Primary Health Centre (20.3863, 85.8905)", "nm": 107, "zb": "SCB Medical College Cuttack", "zm": 38}, {"lat": 20.335668, "lon": 85.883442, "km": 36.0, "near": "Primary Health Centre (20.3863, 85.8905)", "nm": 106, "zb": "SCB Medical College Cuttack", "zm": 36}, {"lat": 20.35199, "lon": 85.889337, "km": 38.0, "near": "Primary Health Centre (20.3863, 85.8905)", "nm": 105, "zb": "SCB Medical College Cuttack", "zm": 35}, {"lat": 20.369595, "lon": 85.890736, "km": 40.0, "near": "Primary Health Centre (20.3863, 85.8905)", "nm": 103, "zb": "SCB Medical College Cuttack", "zm": 33}, {"lat": 20.387115, "lon": 85.887462, "km": 42.0, "near": "Primary Health Centre (20.3863, 85.8905)", "nm": 102, "zb": "SCB Medical College Cuttack", "zm": 32}, {"lat": 20.403497, "lon": 85.880394, "km": 44.0, "near": "Sai Kiran Hospital", "nm": 77, "zb": "SCB Medical College Cuttack", "zm": 31}, {"lat": 20.421313, "lon": 85.879777, "km": 46.0, "near": "Krishna Hospital", "nm": 78, "zb": "SCB Medical College Cuttack", "zm": 29}, {"lat": 20.436031, "lon": 85.884437, "km": 48.0, "near": "Krishna Hospital", "nm": 77, "zb": "SCB Medical College Cuttack", "zm": 28}, {"lat": 20.448414, "lon": 85.896586, "km": 50.0, "near": "Krishna Hospital", "nm": 78, "zb": "SCB Medical College Cuttack", "zm": 28}, {"lat": 20.459392, "lon": 85.881402, "km": 52.0, "near": "Children Hospital", "nm": 75, "zb": "SCB Medical College Cuttack", "zm": 27}, {"lat": 20.459084, "lon": 85.895881, "km": 54.0, "near": "Children Hospital", "nm": 76, "zb": "SCB Medical College Cuttack", "zm": 25}, {"lat": 20.46683, "lon": 85.905138, "km": 56.0, "near": "Moon Hospitals Pvt. Ltd.", "nm": 76, "zb": "SCB Medical College Cuttack", "zm": 26}, {"lat": 20.482994, "lon": 85.913534, "km": 58.0, "near": "PHC, Jagatpur", "nm": 96, "zb": "SCB Medical College Cuttack", "zm": 29}, {"lat": 20.497894, "lon": 85.923725, "km": 60.0, "near": "Unique Hospital", "nm": 79, "zb": "SCB Medical College Cuttack", "zm": 31}, {"lat": 20.512468, "lon": 85.931789, "km": 62.0, "near": "UGPHC, Tangi", "nm": 89, "zb": "SCB Medical College Cuttack", "zm": 36}, {"lat": 20.525475, "lon": 85.942375, "km": 64.0, "near": "UGPHC, Tangi", "nm": 87, "zb": "SCB Medical College Cuttack", "zm": 35}, {"lat": 20.53599, "lon": 85.957923, "km": 66.0, "near": "UGPHC, Tangi", "nm": 86, "zb": "SCB Medical College Cuttack", "zm": 33}, {"lat": 20.544544, "lon": 85.974505, "km": 68.0, "near": "UGPHC, Tangi", "nm": 85, "zb": "SCB Medical College Cuttack", "zm": 37}, {"lat": 20.554425, "lon": 85.990331, "km": 70.0, "near": "UGPHC, Tangi", "nm": 83, "zb": "SCB Medical College Cuttack", "zm": 35}, {"lat": 20.563482, "lon": 86.006873, "km": 72.0, "near": "PHC, Chatia", "nm": 116, "zb": "SCB Medical College Cuttack", "zm": 42}, {"lat": 20.573338, "lon": 86.022927, "km": 74.0, "near": "PHC, Chatia", "nm": 114, "zb": "SCB Medical College Cuttack", "zm": 43}, {"lat": 20.585758, "lon": 86.036448, "km": 76.0, "near": "PHC, Chatia", "nm": 113, "zb": "SCB Medical College Cuttack", "zm": 42}, {"lat": 20.596798, "lon": 86.051558, "km": 78.0, "near": "PHC, Chatia", "nm": 112, "zb": "SCB Medical College Cuttack", "zm": 43}, {"lat": 20.611533, "lon": 86.060429, "km": 80.0, "near": "CHC, Barachana", "nm": 117, "zb": "SCB Medical College Cuttack", "zm": 52}, {"lat": 20.620395, "lon": 86.075945, "km": 82.0, "near": "CHC, Barachana", "nm": 115, "zb": "SCB Medical College Cuttack", "zm": 53}, {"lat": 20.633343, "lon": 86.08928, "km": 84.0, "near": "CHC, Barachana", "nm": 114, "zb": "SCB Medical College Cuttack", "zm": 52}, {"lat": 20.646034, "lon": 86.102899, "km": 86.0, "near": "CHC, Barachana", "nm": 112, "zb": "SCB Medical College Cuttack", "zm": 51}, {"lat": 20.658909, "lon": 86.11632, "km": 88.0, "near": "CHC, Barachana", "nm": 111, "zb": "SCB Medical College Cuttack", "zm": 49}, {"lat": 20.672033, "lon": 86.129399, "km": 90.0, "near": "BP Hospital", "nm": 97, "zb": "SCB Medical College Cuttack", "zm": 54}, {"lat": 20.689749, "lon": 86.132441, "km": 92.0, "near": "BP Hospital", "nm": 96, "zb": "SCB Medical College Cuttack", "zm": 52}, {"lat": 20.697337, "lon": 86.137067, "km": 94.0, "near": "BP Hospital", "nm": 98, "zb": "SCB Medical College Cuttack", "zm": 54}, {"lat": 20.70363, "lon": 86.12133, "km": 96.0, "near": "BP Hospital", "nm": 98, "zb": "SCB Medical College Cuttack", "zm": 56}, {"lat": 20.705742, "lon": 86.114714, "km": 98.0, "near": "BP Hospital", "nm": 96, "zb": "SCB Medical College Cuttack", "zm": 53}, {"lat": 20.701011, "lon": 86.133087, "km": 100.0, "near": "BP Hospital", "nm": 95, "zb": "SCB Medical College Cuttack", "zm": 52}, {"lat": 20.717786, "lon": 86.136244, "km": 102.0, "near": "Chandikhol Accident Unit", "nm": 96, "zb": "SCB Medical College Cuttack", "zm": 55}, {"lat": 20.734435, "lon": 86.143218, "km": 104.0, "near": "CHC, Dharmasala", "nm": 128, "zb": "SCB Medical College Cuttack", "zm": 60}, {"lat": 20.7509, "lon": 86.150818, "km": 106.0, "near": "CHC, Dharmasala", "nm": 127, "zb": "SCB Medical College Cuttack", "zm": 59}, {"lat": 20.768237, "lon": 86.152917, "km": 108.0, "near": "CHC, Madhuban", "nm": 141, "zb": "SCB Medical College Cuttack", "zm": 61}, {"lat": 20.785519, "lon": 86.147942, "km": 110.0, "near": "CHC, Madhuban", "nm": 139, "zb": "SCB Medical College Cuttack", "zm": 62}, {"lat": 20.798747, "lon": 86.150569, "km": 112.0, "near": "PHC, Masudpur", "nm": 146, "zb": "SCB Medical College Cuttack", "zm": 69}, {"lat": 20.803075, "lon": 86.169, "km": 114.0, "near": "PHC, Masudpur", "nm": 144, "zb": "SCB Medical College Cuttack", "zm": 67}, {"lat": 20.811823, "lon": 86.185811, "km": 116.0, "near": "PHC, Masudpur", "nm": 143, "zb": "SCB Medical College Cuttack", "zm": 66}, {"lat": 20.821813, "lon": 86.200832, "km": 118.0, "near": "PHC, Masudpur", "nm": 141, "zb": "SCB Medical College Cuttack", "zm": 76}, {"lat": 20.839523, "lon": 86.198956, "km": 120.0, "near": "PHC, Masudpur", "nm": 140, "zb": "SCB Medical College Cuttack", "zm": 74}, {"lat": 20.854332, "lon": 86.202479, "km": 122.0, "near": "PHC, Masudpur", "nm": 138, "zb": "SCB Medical College Cuttack", "zm": 73}, {"lat": 20.870407, "lon": 86.200809, "km": 124.0, "near": "PHC, Masudpur", "nm": 137, "zb": "SCB Medical College Cuttack", "zm": 71}, {"lat": 20.886806, "lon": 86.208716, "km": 126.0, "near": "PHC, Masudpur", "nm": 136, "zb": "SCB Medical College Cuttack", "zm": 71}, {"lat": 20.901859, "lon": 86.219228, "km": 128.0, "near": "PHC, Panokoili", "nm": 145, "zb": "SCB Medical College Cuttack", "zm": 75}, {"lat": 20.915458, "lon": 86.231313, "km": 130.0, "near": "PHC, Panokoili", "nm": 147, "zb": "SCB Medical College Cuttack", "zm": 75}, {"lat": 20.923764, "lon": 86.248078, "km": 132.0, "near": "PHC, Panokoili", "nm": 148, "zb": "SCB Medical College Cuttack", "zm": 76}, {"lat": 20.933867, "lon": 86.263892, "km": 134.0, "near": "PHC, Panokoili", "nm": 149, "zb": "SCB Medical College Cuttack", "zm": 77}, {"lat": 20.932558, "lon": 86.280942, "km": 136.0, "near": "CHC, Bhandaripokhari", "nm": 153, "zb": "SCB Medical College Cuttack", "zm": 87}, {"lat": 20.933512, "lon": 86.29681, "km": 138.0, "near": "CHC, Bhandaripokhari", "nm": 151, "zb": "SCB Medical College Cuttack", "zm": 86}, {"lat": 20.939237, "lon": 86.314785, "km": 140.0, "near": "CHC, Bhandaripokhari", "nm": 150, "zb": "SCB Medical College Cuttack", "zm": 85}, {"lat": 20.9464, "lon": 86.332451, "km": 142.0, "near": "CHC, Bhandaripokhari", "nm": 149, "zb": "SCB Medical College Cuttack", "zm": 89}, {"lat": 20.953883, "lon": 86.349964, "km": 144.0, "near": "CHC, Bhandaripokhari", "nm": 147, "zb": "SCB Medical College Cuttack", "zm": 88}, {"lat": 20.960241, "lon": 86.367762, "km": 146.0, "near": "CHC, Bhandaripokhari", "nm": 147, "zb": "SCB Medical College Cuttack", "zm": 86}, {"lat": 20.964691, "lon": 86.385549, "km": 148.0, "near": "Barikpur Hospital", "nm": 133, "zb": "SCB Medical College Cuttack", "zm": 87}, {"lat": 20.976042, "lon": 86.400487, "km": 150.0, "near": "Barikpur Hospital", "nm": 132, "zb": "SCB Medical College Cuttack", "zm": 91}, {"lat": 20.987265, "lon": 86.41554, "km": 152.0, "near": "Barikpur Hospital", "nm": 130, "zb": "SCB Medical College Cuttack", "zm": 89}, {"lat": 20.998486, "lon": 86.430596, "km": 154.0, "near": "Himadri Hospital", "nm": 137, "zb": "SCB Medical College Cuttack", "zm": 96}, {"lat": 21.010885, "lon": 86.444522, "km": 156.0, "near": "Himadri Hospital", "nm": 135, "zb": "SCB Medical College Cuttack", "zm": 94}, {"lat": 21.023522, "lon": 86.458223, "km": 158.0, "near": "Himadri Hospital", "nm": 134, "zb": "SCB Medical College Cuttack", "zm": 98}, {"lat": 21.035697, "lon": 86.472405, "km": 160.0, "near": "Himadri Hospital", "nm": 132, "zb": "SCB Medical College Cuttack", "zm": 96}, {"lat": 21.048238, "lon": 86.486001, "km": 162.0, "near": "Himadri Hospital", "nm": 131, "zb": "SCB Medical College Cuttack", "zm": 96}, {"lat": 21.057997, "lon": 86.496868, "km": 164.0, "near": "Sai Hospital, Bhadrak", "nm": 131, "zb": "SCB Medical College Cuttack", "zm": 98}], "night_jajpur_upgrade": [{"lat": 20.182038, "lon": 85.621964, "km": 0.0, "near": "PHC, Mukundaprasad", "nm": 111, "zb": "AIIMS Bhubaneswar", "zm": 42}, {"lat": 20.188177, "lon": 85.636737, "km": 2.0, "near": "PHC, Mukundaprasad", "nm": 109, "zb": "AIIMS Bhubaneswar", "zm": 40}, {"lat": 20.195062, "lon": 85.653988, "km": 4.0, "near": "PHC, Mukundaprasad", "nm": 115, "zb": "AIIMS Bhubaneswar", "zm": 37}, {"lat": 20.204233, "lon": 85.670298, "km": 6.0, "near": "PHC, Mukundaprasad", "nm": 113, "zb": "AIIMS Bhubaneswar", "zm": 36}, {"lat": 20.208684, "lon": 85.688484, "km": 8.0, "near": "PHC, Retanga", "nm": 114, "zb": "AIIMS Bhubaneswar", "zm": 35}, {"lat": 20.213274, "lon": 85.706898, "km": 10.0, "near": "PHC, Retanga", "nm": 113, "zb": "AIIMS Bhubaneswar", "zm": 33}, {"lat": 20.222196, "lon": 85.723503, "km": 12.0, "near": "PHC, Retanga", "nm": 111, "zb": "AIIMS Bhubaneswar", "zm": 32}, {"lat": 20.231595, "lon": 85.739845, "km": 14.0, "near": "AIIMS Bhubaneswar", "nm": 30, "zb": "AIIMS Bhubaneswar", "zm": 30}, {"lat": 20.240726, "lon": 85.756354, "km": 16.0, "near": "AIIMS Bhubaneswar", "nm": 29, "zb": "AIIMS Bhubaneswar", "zm": 29}, {"lat": 20.244583, "lon": 85.774954, "km": 18.0, "near": "Shrushti Hospital", "nm": 82, "zb": "AIIMS Bhubaneswar", "zm": 29}, {"lat": 20.256299, "lon": 85.78732, "km": 20.0, "near": "Millenium Hospitals Private Limited", "nm": 83, "zb": "AIIMS Bhubaneswar", "zm": 33}, {"lat": 20.273027, "lon": 85.794232, "km": 22.0, "near": "Millenium Hospitals Private Limited", "nm": 81, "zb": "AIIMS Bhubaneswar", "zm": 31}, {"lat": 20.284999, "lon": 85.80778, "km": 24.0, "near": "Police Hospital", "nm": 81, "zb": "AIIMS Bhubaneswar", "zm": 35}, {"lat": 20.29483, "lon": 85.823585, "km": 26.0, "near": "Police Hospital", "nm": 79, "zb": "AIIMS Bhubaneswar", "zm": 33}, {"lat": 20.297076, "lon": 85.834057, "km": 28.0, "near": "Power Hospital", "nm": 83, "zb": "AIIMS Bhubaneswar", "zm": 35}, {"lat": 20.295417, "lon": 85.853127, "km": 30.0, "near": "Hi Tech Medical College, Bhubaneswar", "nm": 86, "zb": "AIIMS Bhubaneswar", "zm": 38}, {"lat": 20.30507, "lon": 85.867888, "km": 32.0, "near": "Hi Tech Medical College, Bhubaneswar", "nm": 84, "zb": "AIIMS Bhubaneswar", "zm": 36}, {"lat": 20.31858, "lon": 85.880164, "km": 34.0, "near": "Primary Health Centre (20.3863, 85.8905)", "nm": 107, "zb": "SCB Medical College Cuttack", "zm": 38}, {"lat": 20.335668, "lon": 85.883442, "km": 36.0, "near": "Primary Health Centre (20.3863, 85.8905)", "nm": 106, "zb": "SCB Medical College Cuttack", "zm": 36}, {"lat": 20.35199, "lon": 85.889337, "km": 38.0, "near": "Primary Health Centre (20.3863, 85.8905)", "nm": 105, "zb": "SCB Medical College Cuttack", "zm": 35}, {"lat": 20.369595, "lon": 85.890736, "km": 40.0, "near": "Primary Health Centre (20.3863, 85.8905)", "nm": 103, "zb": "SCB Medical College Cuttack", "zm": 33}, {"lat": 20.387115, "lon": 85.887462, "km": 42.0, "near": "Primary Health Centre (20.3863, 85.8905)", "nm": 102, "zb": "SCB Medical College Cuttack", "zm": 32}, {"lat": 20.403497, "lon": 85.880394, "km": 44.0, "near": "Sai Kiran Hospital", "nm": 77, "zb": "SCB Medical College Cuttack", "zm": 31}, {"lat": 20.421313, "lon": 85.879777, "km": 46.0, "near": "Krishna Hospital", "nm": 78, "zb": "SCB Medical College Cuttack", "zm": 29}, {"lat": 20.436031, "lon": 85.884437, "km": 48.0, "near": "Krishna Hospital", "nm": 77, "zb": "SCB Medical College Cuttack", "zm": 28}, {"lat": 20.448414, "lon": 85.896586, "km": 50.0, "near": "Krishna Hospital", "nm": 78, "zb": "SCB Medical College Cuttack", "zm": 28}, {"lat": 20.459392, "lon": 85.881402, "km": 52.0, "near": "Children Hospital", "nm": 75, "zb": "SCB Medical College Cuttack", "zm": 27}, {"lat": 20.459084, "lon": 85.895881, "km": 54.0, "near": "Children Hospital", "nm": 76, "zb": "SCB Medical College Cuttack", "zm": 25}, {"lat": 20.46683, "lon": 85.905138, "km": 56.0, "near": "Moon Hospitals Pvt. Ltd.", "nm": 76, "zb": "SCB Medical College Cuttack", "zm": 26}, {"lat": 20.482994, "lon": 85.913534, "km": 58.0, "near": "PHC, Jagatpur", "nm": 96, "zb": "SCB Medical College Cuttack", "zm": 29}, {"lat": 20.497894, "lon": 85.923725, "km": 60.0, "near": "Unique Hospital", "nm": 79, "zb": "SCB Medical College Cuttack", "zm": 31}, {"lat": 20.512468, "lon": 85.931789, "km": 62.0, "near": "UGPHC, Tangi", "nm": 89, "zb": "SCB Medical College Cuttack", "zm": 36}, {"lat": 20.525475, "lon": 85.942375, "km": 64.0, "near": "UGPHC, Tangi", "nm": 87, "zb": "SCB Medical College Cuttack", "zm": 35}, {"lat": 20.53599, "lon": 85.957923, "km": 66.0, "near": "UGPHC, Tangi", "nm": 86, "zb": "SCB Medical College Cuttack", "zm": 33}, {"lat": 20.544544, "lon": 85.974505, "km": 68.0, "near": "UGPHC, Tangi", "nm": 85, "zb": "SCB Medical College Cuttack", "zm": 37}, {"lat": 20.554425, "lon": 85.990331, "km": 70.0, "near": "UGPHC, Tangi", "nm": 83, "zb": "SCB Medical College Cuttack", "zm": 35}, {"lat": 20.563482, "lon": 86.006873, "km": 72.0, "near": "PHC, Chatia", "nm": 116, "zb": "SCB Medical College Cuttack", "zm": 42}, {"lat": 20.573338, "lon": 86.022927, "km": 74.0, "near": "PHC, Chatia", "nm": 114, "zb": "SCB Medical College Cuttack", "zm": 43}, {"lat": 20.585758, "lon": 86.036448, "km": 76.0, "near": "PHC, Chatia", "nm": 113, "zb": "SCB Medical College Cuttack", "zm": 42}, {"lat": 20.596798, "lon": 86.051558, "km": 78.0, "near": "PHC, Chatia", "nm": 112, "zb": "SCB Medical College Cuttack", "zm": 43}, {"lat": 20.611533, "lon": 86.060429, "km": 80.0, "near": "CHC, Barachana", "nm": 117, "zb": "SCB Medical College Cuttack", "zm": 52}, {"lat": 20.620395, "lon": 86.075945, "km": 82.0, "near": "CHC, Barachana", "nm": 115, "zb": "SCB Medical College Cuttack", "zm": 53}, {"lat": 20.633343, "lon": 86.08928, "km": 84.0, "near": "CHC, Barachana", "nm": 114, "zb": "SCB Medical College Cuttack", "zm": 52}, {"lat": 20.646034, "lon": 86.102899, "km": 86.0, "near": "CHC, Barachana", "nm": 112, "zb": "SCB Medical College Cuttack", "zm": 51}, {"lat": 20.658909, "lon": 86.11632, "km": 88.0, "near": "CHC, Barachana", "nm": 111, "zb": "SCB Medical College Cuttack", "zm": 49}, {"lat": 20.672033, "lon": 86.129399, "km": 90.0, "near": "BP Hospital", "nm": 97, "zb": "SCB Medical College Cuttack", "zm": 54}, {"lat": 20.689749, "lon": 86.132441, "km": 92.0, "near": "BP Hospital", "nm": 96, "zb": "SCB Medical College Cuttack", "zm": 52}, {"lat": 20.697337, "lon": 86.137067, "km": 94.0, "near": "BP Hospital", "nm": 98, "zb": "SCB Medical College Cuttack", "zm": 54}, {"lat": 20.70363, "lon": 86.12133, "km": 96.0, "near": "BP Hospital", "nm": 98, "zb": "SCB Medical College Cuttack", "zm": 56}, {"lat": 20.705742, "lon": 86.114714, "km": 98.0, "near": "BP Hospital", "nm": 96, "zb": "SCB Medical College Cuttack", "zm": 53}, {"lat": 20.701011, "lon": 86.133087, "km": 100.0, "near": "BP Hospital", "nm": 95, "zb": "SCB Medical College Cuttack", "zm": 52}, {"lat": 20.717786, "lon": 86.136244, "km": 102.0, "near": "Chandikhol Accident Unit", "nm": 96, "zb": "SCB Medical College Cuttack", "zm": 55}, {"lat": 20.734435, "lon": 86.143218, "km": 104.0, "near": "CHC, Dharmasala", "nm": 128, "zb": "SCB Medical College Cuttack", "zm": 60}, {"lat": 20.7509, "lon": 86.150818, "km": 106.0, "near": "CHC, Dharmasala", "nm": 127, "zb": "SCB Medical College Cuttack", "zm": 59}, {"lat": 20.768237, "lon": 86.152917, "km": 108.0, "near": "CHC, Madhuban", "nm": 141, "zb": "District Headquarters Hospital, Jajpur", "zm": 58}, {"lat": 20.785519, "lon": 86.147942, "km": 110.0, "near": "CHC, Madhuban", "nm": 139, "zb": "District Headquarters Hospital, Jajpur", "zm": 56}, {"lat": 20.798747, "lon": 86.150569, "km": 112.0, "near": "PHC, Masudpur", "nm": 146, "zb": "District Headquarters Hospital, Jajpur", "zm": 55}, {"lat": 20.803075, "lon": 86.169, "km": 114.0, "near": "PHC, Masudpur", "nm": 144, "zb": "District Headquarters Hospital, Jajpur", "zm": 53}, {"lat": 20.811823, "lon": 86.185811, "km": 116.0, "near": "PHC, Masudpur", "nm": 143, "zb": "District Headquarters Hospital, Jajpur", "zm": 52}, {"lat": 20.821813, "lon": 86.200832, "km": 118.0, "near": "PHC, Masudpur", "nm": 141, "zb": "District Headquarters Hospital, Jajpur", "zm": 54}, {"lat": 20.839523, "lon": 86.198956, "km": 120.0, "near": "PHC, Masudpur", "nm": 140, "zb": "District Headquarters Hospital, Jajpur", "zm": 53}, {"lat": 20.854332, "lon": 86.202479, "km": 122.0, "near": "PHC, Masudpur", "nm": 138, "zb": "District Headquarters Hospital, Jajpur", "zm": 52}, {"lat": 20.870407, "lon": 86.200809, "km": 124.0, "near": "PHC, Masudpur", "nm": 137, "zb": "District Headquarters Hospital, Jajpur", "zm": 50}, {"lat": 20.886806, "lon": 86.208716, "km": 126.0, "near": "PHC, Masudpur", "nm": 136, "zb": "District Headquarters Hospital, Jajpur", "zm": 49}, {"lat": 20.901859, "lon": 86.219228, "km": 128.0, "near": "PHC, Panokoili", "nm": 145, "zb": "District Headquarters Hospital, Jajpur", "zm": 47}, {"lat": 20.915458, "lon": 86.231313, "km": 130.0, "near": "PHC, Panokoili", "nm": 147, "zb": "District Headquarters Hospital, Jajpur", "zm": 46}, {"lat": 20.923764, "lon": 86.248078, "km": 132.0, "near": "PHC, Panokoili", "nm": 148, "zb": "District Headquarters Hospital, Jajpur", "zm": 45}, {"lat": 20.933867, "lon": 86.263892, "km": 134.0, "near": "PHC, Panokoili", "nm": 149, "zb": "District Headquarters Hospital, Jajpur", "zm": 46}, {"lat": 20.932558, "lon": 86.280942, "km": 136.0, "near": "CHC, Bhandaripokhari", "nm": 153, "zb": "District Headquarters Hospital, Jajpur", "zm": 51}, {"lat": 20.933512, "lon": 86.29681, "km": 138.0, "near": "CHC, Bhandaripokhari", "nm": 151, "zb": "District Headquarters Hospital, Jajpur", "zm": 49}, {"lat": 20.939237, "lon": 86.314785, "km": 140.0, "near": "CHC, Bhandaripokhari", "nm": 150, "zb": "District Headquarters Hospital, Jajpur", "zm": 48}, {"lat": 20.9464, "lon": 86.332451, "km": 142.0, "near": "CHC, Bhandaripokhari", "nm": 149, "zb": "District Headquarters Hospital, Jajpur", "zm": 53}, {"lat": 20.953883, "lon": 86.349964, "km": 144.0, "near": "CHC, Bhandaripokhari", "nm": 147, "zb": "District Headquarters Hospital, Jajpur", "zm": 52}, {"lat": 20.960241, "lon": 86.367762, "km": 146.0, "near": "CHC, Bhandaripokhari", "nm": 147, "zb": "District Headquarters Hospital, Jajpur", "zm": 50}, {"lat": 20.964691, "lon": 86.385549, "km": 148.0, "near": "Barikpur Hospital", "nm": 133, "zb": "District Headquarters Hospital, Jajpur", "zm": 52}, {"lat": 20.976042, "lon": 86.400487, "km": 150.0, "near": "Barikpur Hospital", "nm": 132, "zb": "District Headquarters Hospital, Jajpur", "zm": 55}, {"lat": 20.987265, "lon": 86.41554, "km": 152.0, "near": "Barikpur Hospital", "nm": 130, "zb": "District Headquarters Hospital, Jajpur", "zm": 54}, {"lat": 20.998486, "lon": 86.430596, "km": 154.0, "near": "Himadri Hospital", "nm": 137, "zb": "District Headquarters Hospital, Jajpur", "zm": 60}, {"lat": 21.010885, "lon": 86.444522, "km": 156.0, "near": "Himadri Hospital", "nm": 135, "zb": "District Headquarters Hospital, Jajpur", "zm": 58}, {"lat": 21.023522, "lon": 86.458223, "km": 158.0, "near": "Himadri Hospital", "nm": 134, "zb": "District Headquarters Hospital, Jajpur", "zm": 62}, {"lat": 21.035697, "lon": 86.472405, "km": 160.0, "near": "Himadri Hospital", "nm": 132, "zb": "District Headquarters Hospital, Jajpur", "zm": 60}, {"lat": 21.048238, "lon": 86.486001, "km": 162.0, "near": "Himadri Hospital", "nm": 131, "zb": "District Headquarters Hospital, Jajpur", "zm": 60}, {"lat": 21.057997, "lon": 86.496868, "km": 164.0, "near": "Sai Hospital, Bhadrak", "nm": 131, "zb": "District Headquarters Hospital, Jajpur", "zm": 62}]};
+      const H = [{"name": "AIIMS Bhubaneswar", "lat": 20.23, "lon": 85.7779, "tier": "L1", "verified": "yes"}, {"name": "SCB Medical College Cuttack", "lat": 20.4734, "lon": 85.891, "tier": "L1", "verified": "yes"}, {"name": "Capital Hospital Bhubaneswar", "lat": 20.2608, "lon": 85.8221, "tier": "L2", "verified": "partial"}, {"name": "Ashwini Hospital Cuttack", "lat": 20.4737, "lon": 85.8494, "tier": "L2", "verified": "yes"}, {"name": "Janasevak Hospital", "lat": 20.528229, "lon": 85.91627, "tier": "H", "verified": "no"}, {"name": "Government Hospital, Bhatimunda", "lat": 20.538162, "lon": 86.019021, "tier": "H", "verified": "no"}, {"name": "UGPHC, Tangi", "lat": 20.561735, "lon": 85.985853, "tier": "H", "verified": "no"}, {"name": "PHC, Samsarpur", "lat": 20.604058, "lon": 86.103276, "tier": "PHC", "verified": "no"}, {"name": "PHC, Chatia", "lat": 20.610418, "lon": 86.058491, "tier": "PHC", "verified": "no"}, {"name": "CHC, Barachana", "lat": 20.66703, "lon": 86.119178, "tier": "CHC", "verified": "no"}, {"name": "BP Hospital", "lat": 20.700909, "lon": 86.131651, "tier": "H", "verified": "no"}, {"name": "Chandikhol Accident Unit", "lat": 20.710142, "lon": 86.136287, "tier": "H", "verified": "no"}, {"name": "CHC, Dharmasala", "lat": 20.778155, "lon": 86.16363, "tier": "CHC", "verified": "no"}, {"name": "CHC, Madhuban", "lat": 20.831746, "lon": 86.164919, "tier": "CHC", "verified": "no"}, {"name": "PHC, Masudpur", "lat": 20.853993, "lon": 86.204827, "tier": "PHC", "verified": "no"}, {"name": "Government Hospital, Manjuri", "lat": 20.916075, "lon": 86.327187, "tier": "H", "verified": "no"}, {"name": "PHC, Panokoili", "lat": 20.91914, "lon": 86.230453, "tier": "PHC", "verified": "no"}, {"name": "CHC, Bhandaripokhari", "lat": 20.962245, "lon": 86.366006, "tier": "CHC", "verified": "no"}, {"name": "Barikpur Hospital", "lat": 20.990747, "lon": 86.419158, "tier": "H", "verified": "no"}, {"name": "Himadri Hospital", "lat": 21.041842, "lon": 86.489478, "tier": "H", "verified": "no"}, {"name": "Sai Hospital, Bhadrak", "lat": 21.052975, "lon": 86.493169, "tier": "H", "verified": "no"}, {"name": "Shrushti Hospital", "lat": 20.262487, "lon": 85.795543, "tier": "H", "verified": "no"}, {"name": "Baramunda Hospital", "lat": 20.272165, "lon": 85.802735, "tier": "H", "verified": "no"}, {"name": "Millenium Hospitals Private Limited", "lat": 20.285972, "lon": 85.807323, "tier": "H", "verified": "no"}, {"name": "Urban Primary Health Centre (20.2910, 85.8501)", "lat": 20.291039, "lon": 85.850058, "tier": "PHC", "verified": "no"}, {"name": "Police Hospital", "lat": 20.293741, "lon": 85.825906, "tier": "H", "verified": "no"}, {"name": "Power Hospital", "lat": 20.294089, "lon": 85.83659, "tier": "H", "verified": "no"}, {"name": "Hi Tech Medical College, Bhubaneswar", "lat": 20.303907, "lon": 85.87846, "tier": "H", "verified": "no"}, {"name": "Urban Primary Health Centre (20.3731, 85.8946)", "lat": 20.373068, "lon": 85.894585, "tier": "PHC", "verified": "no"}, {"name": "Primary Health Centre (20.3863, 85.8905)", "lat": 20.386322, "lon": 85.890451, "tier": "PHC", "verified": "no"}, {"name": "Sai Kiran Hospital", "lat": 20.41372, "lon": 85.879606, "tier": "H", "verified": "no"}, {"name": "Krishna Hospital", "lat": 20.447927, "lon": 85.89707, "tier": "H", "verified": "no"}, {"name": "Revenshaw Dispensary", "lat": 20.460943, "lon": 85.896636, "tier": "H", "verified": "no"}, {"name": "Children Hospital", "lat": 20.463278, "lon": 85.882982, "tier": "H", "verified": "no"}, {"name": "Moon Hospitals Pvt. Ltd.", "lat": 20.463793, "lon": 85.91097, "tier": "H", "verified": "no"}, {"name": "Sadguru Medical And Research Centre Pvt Ltd", "lat": 20.495181, "lon": 85.932342, "tier": "H", "verified": "no"}, {"name": "PHC, Jagatpur", "lat": 20.496136, "lon": 85.912343, "tier": "PHC", "verified": "no"}, {"name": "Unique Hospital", "lat": 20.510679, "lon": 85.914598, "tier": "H", "verified": "no"}, {"name": "Kalinga Hospital", "lat": 20.165617, "lon": 85.696234, "tier": "H", "verified": "no"}, {"name": "PHC, Mukundaprasad", "lat": 20.182236, "lon": 85.639702, "tier": "PHC", "verified": "no"}, {"name": "PHC, Retanga", "lat": 20.202941, "lon": 85.759456, "tier": "PHC", "verified": "no"}, {"name": "PHC, Nrutanga", "lat": 20.572432, "lon": 86.140894, "tier": "PHC", "verified": "no"}, {"name": "Primary Health Centre (20.5906, 86.1716)", "lat": 20.590641, "lon": 86.171627, "tier": "PHC", "verified": "no"}, {"name": "PHC, Jenapur", "lat": 20.59911, "lon": 86.121373, "tier": "PHC", "verified": "no"}, {"name": "PHC, Birupagenguti", "lat": 20.676759, "lon": 86.20602, "tier": "PHC", "verified": "no"}, {"name": "PHC, Arabala", "lat": 20.701123, "lon": 86.246358, "tier": "PHC", "verified": "no"}, {"name": "PHC, Kotapur", "lat": 20.708925, "lon": 86.22622, "tier": "PHC", "verified": "no"}, {"name": "PHC, Aruha", "lat": 20.734872, "lon": 86.101097, "tier": "PHC", "verified": "no"}, {"name": "PHC, Brahambarada", "lat": 20.741571, "lon": 86.231648, "tier": "PHC", "verified": "no"}, {"name": "PHC, Kundapatna", "lat": 20.767648, "lon": 86.210374, "tier": "PHC", "verified": "no"}, {"name": "PHC, Sujanpur", "lat": 20.772722, "lon": 86.284768, "tier": "PHC", "verified": "no"}, {"name": "District Headquarters Hospital, Jajpur", "lat": 20.849463, "lon": 86.329016, "tier": "DH", "verified": "no"}, {"name": "PHC, Dehudi Anandpur(N)", "lat": 20.866891, "lon": 86.384777, "tier": "PHC", "verified": "no"}, {"name": "PHC, Laxminagar", "lat": 20.899629, "lon": 86.139008, "tier": "PHC", "verified": "no"}, {"name": "PHC, Sankhachila", "lat": 20.905707, "lon": 86.15081, "tier": "PHC", "verified": "no"}, {"name": "CHC, Dhamnagar", "lat": 20.910891, "lon": 86.440549, "tier": "CHC", "verified": "no"}];
 
-map.on('click', async e=>{
-  const box=document.getElementById('routeBox');
-  box.innerHTML='Querying <code>POST /api/route</code>...';
-  try{
-    const res=await fetch('/api/route',{
-      method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({lat:e.latlng.lat,lon:e.latlng.lng,severity:'severe',shift:currentShift})
-    });
-    const d=await res.json();
-    if(!res.ok){ box.innerHTML=`<span style="color:#fca5a5">${d.detail||'Outside corridor'}</span>`; return; }
-    routeLayer.clearLayers();
-    const rec=d.recommendation, near=d.baselines.nearest_hospital;
-    L.circleMarker([e.latlng.lat,e.latlng.lng],{radius:7,color:'#ef4444',fillColor:'#fff',weight:3}).addTo(routeLayer);
-    L.polyline([[e.latlng.lat,e.latlng.lng],[near.lat,near.lon]],{color:'#f87171',dashArray:'6,6',weight:2.5}).addTo(routeLayer);
-    L.polyline([[e.latlng.lat,e.latlng.lng],[rec.lat,rec.lon]],{color:'#34d399',weight:4}).addTo(routeLayer);
-    box.innerHTML=`<b>km ${d.snapped_corridor_km} (${d.shift}, severe)</b><br>`+
-      `Nearest: ${near.name} (${near.tier}) &rarr; <b>${near.expected_definitive_min} min</b><br>`+
-      `ZeroBounce: <b>${rec.name} (${rec.tier})</b> &rarr; <b>${rec.expected_definitive_min} min</b><br>`+
-      `Saved: <b style="color:#34d399">${d.minutes_saved_vs_nearest} min</b> | ${rec.status_note}`;
-  }catch(_){
-    box.innerHTML='Run <code>uvicorn api:app</code> and open <code>http://127.0.0.1:8000/maps/gap_map.html</code> for live click-to-route.';
-  }
-});
-show('day');
-</script>
+      // Keep all navigation on the FastAPI server (port 8000) when served by backend
+      const isServedByBackend = location.port === "8000" || location.pathname.indexOf("/maps/") !== -1;
+      const uiBase = isServedByBackend ? "/" : "../ui/";
+      const routeEndpoint = isServedByBackend ? "/api/route" : "http://127.0.0.1:8000/api/route";
+      document.getElementById("brandLink").href = uiBase + "index.html";
+      document.getElementById("dispatchLink").href = uiBase + "index.html";
+      document.getElementById("erLink").href = uiBase + "er.html";
+
+      function el(tag, className, text) {
+        const node = document.createElement(tag);
+        if (className) node.className = className;
+        if (text !== undefined && text !== null) node.textContent = String(text);
+        return node;
+      }
+
+      function appendSep(parent) {
+        const s = el("span", "sep", "·");
+        s.setAttribute("aria-hidden", "true");
+        parent.appendChild(s);
+      }
+
+      function appendJoined(parent, parts) {
+        parts.forEach(function (part, idx) {
+          if (idx > 0) appendSep(parent);
+          parent.appendChild(document.createTextNode(String(part)));
+        });
+      }
+
+      const map = L.map("m", { zoomControl: true, attributionControl: true });
+      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        attribution: "&copy; OpenStreetMap contributors",
+        maxZoom: 18,
+      }).addTo(map);
+      if (map.getPane("tilePane")) {
+        map.getPane("tilePane").classList.add("tiles-muted");
+      }
+
+      const g = L.layerGroup().addTo(map);
+      const routeLayer = L.layerGroup().addTo(map);
+
+      // Base NH-16 polyline + auto-fit bounds with padding [40, 40]
+      const nhPoints = D.day.map(function (p) { return [p.lat, p.lon]; });
+      L.polyline(nhPoints, { color: "#64748b", weight: 3, opacity: 0.72 }).addTo(map);
+      if (nhPoints.length > 1) {
+        map.fitBounds(L.latLngBounds(nhPoints), { padding: [40, 40] });
+      }
+
+      // Marker shapes for hospital tiers (keeps color strictly for travel-time gaps)
+      function makeTierIcon(tier) {
+        const wrap = document.createElement("div");
+        if (tier === "L1") {
+          wrap.appendChild(el("div", "shape-diamond"));
+          return L.divIcon({ className: "tier-icon-wrap", html: wrap, iconSize: [12, 12], iconAnchor: [6, 6] });
+        }
+        if (tier === "L2") {
+          wrap.appendChild(el("div", "shape-square"));
+          return L.divIcon({ className: "tier-icon-wrap", html: wrap, iconSize: [11, 11], iconAnchor: [5.5, 5.5] });
+        }
+        if (tier === "DH") {
+          wrap.appendChild(el("div", "shape-triangle"));
+          return L.divIcon({ className: "tier-icon-wrap", html: wrap, iconSize: [14, 12], iconAnchor: [7, 10] });
+        }
+        return null;
+      }
+
+      function buildHospitalPopup(h) {
+        const box = el("div", "popup-box");
+        box.appendChild(el("div", "popup-title", h.name));
+        const meta = el("div", "");
+        appendJoined(meta, ["Tier: " + h.tier, "Verified: " + h.verified]);
+        box.appendChild(meta);
+        return box;
+      }
+
+      H.forEach(function (h) {
+        const icon = makeTierIcon(h.tier);
+        if (icon) {
+          L.marker([h.lat, h.lon], { icon: icon, zIndexOffset: h.tier === "L1" ? 500 : 400 })
+            .bindPopup(buildHospitalPopup(h))
+            .addTo(map);
+        } else {
+          L.circleMarker([h.lat, h.lon], {
+            radius: 3.5,
+            color: "#ffffff",
+            weight: 1,
+            fillColor: "#64748b",
+            fillOpacity: 0.9,
+          })
+            .bindPopup(buildHospitalPopup(h))
+            .addTo(map);
+        }
+      });
+
+      function computeStats(arr) {
+        const over60Km = arr.filter(function (p) { return p.zm > 60; }).length * 2;
+        const nearOver60Km = arr.filter(function (p) { return p.nm > 60; }).length * 2;
+        const sorted = arr.map(function (p) { return p.zm; }).sort(function (a, b) { return a - b; });
+        const med = sorted[Math.floor(sorted.length / 2)];
+        const mean = arr.reduce(function (s, p) { return s + p.zm; }, 0) / arr.length;
+        return { over60Km: over60Km, nearOver60Km: nearOver60Km, med: med, mean: mean };
+      }
+
+      const stats = {
+        day: computeStats(D.day),
+        night: computeStats(D.night),
+        night_jajpur_upgrade: computeStats(D.night_jajpur_upgrade),
+      };
+
+      const btnDay = document.getElementById("b-day");
+      const btnNight = document.getElementById("b-night");
+      const btnUp = document.getElementById("b-up");
+      const gapSummaryMain = document.getElementById("gapSummaryMain");
+      const gapSummarySub = document.getElementById("gapSummarySub");
+      const deltaText = document.getElementById("deltaText");
+      const routeBox = document.getElementById("routeBox");
+
+      let currentShift = "day";
+      let jajpurWhatIf = false;
+
+      function resetRouteBoxPrompt() {
+        routeBox.className = "route-box";
+        routeBox.replaceChildren();
+        routeBox.appendChild(el("div", "route-title", "Click anywhere along NH-16"));
+        routeBox.appendChild(document.createTextNode("Run a live routing comparison for that crash location."));
+      }
+
+      function buildCorridorPopup(p) {
+        const box = el("div", "popup-box tabular");
+        box.appendChild(el("div", "popup-title", "NH-16 km " + p.km));
+        box.appendChild(el("div", "", "Nearest: " + p.near + " (" + p.nm + " min est.)"));
+        box.appendChild(el("div", "", "ZeroBounce: " + p.zb + " (" + p.zm + " min est.)"));
+        return box;
+      }
+
+      function renderCurrent() {
+        const key = jajpurWhatIf ? "night_jajpur_upgrade" : currentShift;
+        btnDay.classList.toggle("active", !jajpurWhatIf && currentShift === "day");
+        btnNight.classList.toggle("active", jajpurWhatIf || currentShift === "night");
+        btnUp.classList.toggle("active", jajpurWhatIf);
+        btnUp.setAttribute("aria-pressed", String(jajpurWhatIf));
+
+        const st = stats[key];
+        gapSummaryMain.textContent = st.over60Km + " km > 60 min";
+        gapSummaryMain.classList.toggle("summary-big--improved", jajpurWhatIf);
+
+        gapSummarySub.textContent = "";
+        appendJoined(gapSummarySub, [
+          "Median " + st.med + " min est.",
+          "Nearest-only: " + st.nearOver60Km + " km > 60 min",
+        ]);
+
+        const nightSt = stats.night;
+        const upSt = stats.night_jajpur_upgrade;
+        const kmRemoved = nightSt.over60Km - upSt.over60Km;
+        const avgSaved = (nightSt.mean - upSt.mean).toFixed(1);
+        deltaText.textContent = "";
+        if (jajpurWhatIf) {
+          deltaText.className = "delta-text delta-text--active tabular";
+          appendJoined(deltaText, [
+            "Before: " + nightSt.over60Km + " km > 60 min",
+            "After: " + upSt.over60Km + " km (−" + kmRemoved + " km)",
+            avgSaved + " min avg saved",
+          ]);
+        } else {
+          deltaText.className = "delta-text tabular";
+          appendJoined(deltaText, [
+            "Night baseline: " + nightSt.over60Km + " km > 60 min",
+            "Upgrade cuts " + kmRemoved + " km (−" + avgSaved + " min avg)",
+          ]);
+        }
+
+        g.clearLayers();
+        D[key].forEach(function (p) {
+          const color = p.zm <= 45 ? "#16a34a" : p.zm <= 60 ? "#d97706" : "#c4281c";
+          L.circleMarker([p.lat, p.lon], {
+            radius: 5.5,
+            color: color,
+            fillColor: color,
+            fillOpacity: 0.88,
+            weight: 1,
+          })
+            .bindPopup(buildCorridorPopup(p))
+            .addTo(g);
+        });
+      }
+
+      btnDay.addEventListener("click", function () {
+        currentShift = "day";
+        jajpurWhatIf = false;
+        renderCurrent();
+      });
+      btnNight.addEventListener("click", function () {
+        currentShift = "night";
+        jajpurWhatIf = false;
+        renderCurrent();
+      });
+      btnUp.addEventListener("click", function () {
+        jajpurWhatIf = !jajpurWhatIf;
+        if (jajpurWhatIf) currentShift = "night";
+        renderCurrent();
+      });
+
+      map.on("click", async function (e) {
+        routeBox.className = "route-box";
+        routeBox.textContent = "Checking corridor routing comparison…";
+        try {
+          const res = await fetch(routeEndpoint, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              lat: e.latlng.lat,
+              lon: e.latlng.lng,
+              severity: "severe",
+              shift: currentShift,
+            }),
+          });
+          const d = await res.json();
+          if (!res.ok) {
+            routeBox.className = "route-box route-box--warn";
+            routeBox.textContent = d && d.detail ? String(d.detail) : "Location is outside the supported NH-16 corridor.";
+            return;
+          }
+          routeLayer.clearLayers();
+          const rec = d.recommendation;
+          const near = d.baselines.nearest_hospital;
+          L.circleMarker([e.latlng.lat, e.latlng.lng], {
+            radius: 7,
+            color: "#c4281c",
+            fillColor: "#ffffff",
+            weight: 3,
+          }).addTo(routeLayer);
+          L.polyline([[e.latlng.lat, e.latlng.lng], [near.lat, near.lon]], {
+            color: "#c4281c",
+            dashArray: "6,6",
+            weight: 2.5,
+          }).addTo(routeLayer);
+          L.polyline([[e.latlng.lat, e.latlng.lng], [rec.lat, rec.lon]], {
+            color: "#0057b8",
+            weight: 4,
+          }).addTo(routeLayer);
+
+          routeBox.className = "route-box tabular";
+          routeBox.replaceChildren();
+          const title = el("div", "route-title");
+          appendJoined(title, ["NH-16 km " + d.snapped_corridor_km, d.shift, "severe"]);
+          routeBox.appendChild(title);
+          routeBox.appendChild(
+            el("div", "", "Nearest: " + near.name + " (" + near.tier + ") — " + Math.round(near.expected_definitive_min) + " min est.")
+          );
+          routeBox.appendChild(
+            el("div", "", "Recommended: " + rec.name + " (" + rec.tier + ") — " + Math.round(rec.expected_definitive_min) + " min est.")
+          );
+          routeBox.appendChild(
+            el("div", "route-saved", "Saved: " + Math.round(d.minutes_saved_vs_nearest) + " min vs nearest (est.)")
+          );
+        } catch (_) {
+          routeBox.className = "route-box route-box--warn";
+          routeBox.textContent = "Live routing is currently unavailable. Ensure the dispatch backend is running on port 8000.";
+        }
+      });
+
+      resetRouteBoxPrompt();
+      renderCurrent();
+    })();
+  </script>
+</body>
+</html>

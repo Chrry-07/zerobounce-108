@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ZeroBounce 108 — ER Incoming Screen</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="er-shell">
+    <header class="topbar">
+      <div class="topbar-left">
+        <a class="brand" href="er.html">ZeroBounce 108</a>
+        <span class="sep" aria-hidden="true">·</span>
+        <span class="topbar-subtitle">Emergency department</span>
+        <span class="sep" aria-hidden="true">·</span>
+        <span class="topbar-subtitle">incoming</span>
+      </div>
+      <nav class="topbar-nav" aria-label="Primary">
+        <a class="nav-link" href="index.html">Dispatch</a>
+        <a class="nav-link nav-link--active" href="er.html">ER screen</a>
+        <a class="nav-link" href="http://127.0.0.1:8000/maps/gap_map.html">Gap map</a>
+      </nav>
+    </header>
+
+    <div class="api-banner api-banner--error" id="apiBanner" role="alert" hidden>
+      <span id="apiBannerText"></span>
+    </div>
+
+    <main id="erRoot" class="er-empty">
+      <h1 class="er-empty-title">No incoming patient</h1>
+      <p class="er-empty-sub">Listening for pre-arrival MIST alerts from dispatch…</p>
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      "use strict";
+
+      const API_BASE = "http://127.0.0.1:8000";
+      const erRoot = document.getElementById("erRoot");
+      const apiBanner = document.getElementById("apiBanner");
+      const apiBannerText = document.getElementById("apiBannerText");
+
+      let lastSignature = null;
+      let activePacket = null;
+      let countdownEl = null;
+
+      function el(tag, className, text) {
+        const node = document.createElement(tag);
+        if (className) node.className = className;
+        if (text !== undefined && text !== null) node.textContent = String(text);
+        return node;
+      }
+
+      function appendSep(parent) {
+        const s = el("span", "sep", "·");
+        s.setAttribute("aria-hidden", "true");
+        parent.appendChild(s);
+      }
+
+      function appendJoined(parent, parts) {
+        parts.forEach(function (part, idx) {
+          if (idx > 0) appendSep(parent);
+          parent.appendChild(document.createTextNode(String(part)));
+        });
+      }
+
+      function showApiError(msg) {
+        if (!msg) {
+          apiBanner.hidden = true;
+          apiBannerText.textContent = "";
+          return;
+        }
+        apiBannerText.textContent = msg;
+        apiBanner.hidden = false;
+      }
+
+      function formatIstTime(isoString) {
+        if (!isoString) return "—";
+        try {
+          const dt = new Date(isoString);
+          if (Number.isNaN(dt.getTime())) return String(isoString);
+          const formatter = new Intl.DateTimeFormat("en-IN", {
+            timeZone: "Asia/Kolkata",
+            hour: "2-digit",
+            minute: "2-digit",
+            hour12: false,
+          });
+          return formatter.format(dt) + " IST";
+        } catch (_) {
+          return String(isoString);
+        }
+      }
+
+      function formatInjuryTime(isoString) {
+        if (!isoString) return "Not recorded";
+        return formatIstTime(isoString);
+      }
+
+      function updateCountdown() {
+        if (!activePacket || !countdownEl) return;
+        const recvMs = Date.parse(activePacket.received_at_utc);
+        const etaMin = Number(activePacket.eta_min);
+        if (Number.isNaN(recvMs) || Number.isNaN(etaMin)) {
+          countdownEl.textContent = "Est. countdown unavailable";
+          return;
+        }
+        const arrivalMs = recvMs + etaMin * 60000;
+        const remSec = Math.round((arrivalMs - Date.now()) / 1000);
+        if (remSec <= 0) {
+          const overdueSec = Math.abs(remSec);
+          const om = String(Math.floor(overdueSec / 60)).padStart(2, "0");
+          const os = String(overdueSec % 60).padStart(2, "0");
+          countdownEl.textContent = "Est. arrival overdue +" + om + ":" + os;
+        } else {
+          const mm = String(Math.floor(remSec / 60)).padStart(2, "0");
+          const ss = String(remSec % 60).padStart(2, "0");
+          countdownEl.textContent = "Est. arrival in " + mm + ":" + ss;
+        }
+      }
+
+      function appendSignsFormatted(parent, text) {
+        const parts = String(text || "—").split(/\s*·\s*/);
+        appendJoined(parent, parts);
+      }
+
+      function buildMistRow(letter, label, value, severity, singleLine) {
+        const row = el("div", "mist-row");
+        const letterClass =
+          severity === "moderate"
+            ? "mist-letter mist-letter--moderate"
+            : severity === "mild"
+              ? "mist-letter mist-letter--mild"
+              : "mist-letter";
+        row.appendChild(el("div", letterClass, letter));
+
+        const body = el("div", "mist-body");
+        body.appendChild(el("div", "mist-label", label));
+        const valEl = el("div", "mist-value" + (singleLine ? " mist-value--singleline tabular" : ""));
+        if (singleLine && value) {
+          appendSignsFormatted(valEl, value);
+          valEl.title = value;
+        } else {
+          valEl.textContent = value || "—";
+        }
+        body.appendChild(valEl);
+        row.appendChild(body);
+        return row;
+      }
+
+      function buildOptionalPills(p) {
+        const pills = [];
+        if (p.age !== undefined && p.age !== null && p.age !== "") {
+          pills.push("Age: " + p.age);
+        }
+        if (p.sex !== undefined && p.sex !== null && p.sex !== "") {
+          pills.push("Sex: " + p.sex);
+        }
+        if (typeof p.unequal_pupils === "boolean") {
+          pills.push("Unequal pupils: " + (p.unequal_pupils ? "Yes" : "No"));
+        } else if (p.pupils !== undefined && p.pupils !== null && p.pupils !== "") {
+          pills.push("Pupils: " + p.pupils);
+        }
+        if (typeof p.major_injury === "boolean") {
+          pills.push("Major injury: " + (p.major_injury ? "Yes" : "No"));
+        }
+        if (p.vitals_recorded_at) {
+          pills.push("Vitals recorded: " + formatIstTime(p.vitals_recorded_at));
+        } else if (p.vitals_timestamp) {
+          pills.push("Vitals recorded: " + formatIstTime(p.vitals_timestamp));
+        }
+        return pills;
+      }
+
+      function renderEmpty() {
+        activePacket = null;
+        countdownEl = null;
+        erRoot.className = "er-empty";
+        erRoot.replaceChildren(
+          el("h1", "er-empty-title", "No incoming patient"),
+          el("p", "er-empty-sub", "Listening for pre-arrival MIST alerts from dispatch…")
+        );
+      }
+
+      function renderPackets(packets) {
+        if (!packets || packets.length === 0) {
+          renderEmpty();
+          return;
+        }
+
+        const p = packets[0];
+        activePacket = p;
+        const sev = String(p.severity || "severe").toLowerCase();
+
+        erRoot.className = "er-main";
+        erRoot.replaceChildren();
+
+        // Left ETA Column
+        const etaPanelClass =
+          sev === "moderate"
+            ? "er-eta-panel er-eta-panel--moderate"
+            : sev === "mild"
+              ? "er-eta-panel er-eta-panel--mild"
+              : "er-eta-panel";
+        const etaPanel = el("section", etaPanelClass);
+        etaPanel.setAttribute("aria-label", "Incoming ETA");
+
+        const incomingLabel = el("div", "er-incoming-label");
+        appendJoined(incomingLabel, ["Incoming", sev]);
+        etaPanel.appendChild(incomingLabel);
+
+        const etaCenter = el("div", "er-eta-center");
+        etaCenter.appendChild(el("div", "er-eta-big tabular", String(p.eta_min)));
+        etaCenter.appendChild(el("div", "er-eta-unit", "min drive at dispatch"));
+
+        countdownEl = el("div", "er-countdown-pill tabular", "");
+        etaCenter.appendChild(countdownEl);
+        etaCenter.appendChild(el("div", "er-countdown-sub", "Est. from dispatch packet time (not live GPS)"));
+        updateCountdown();
+
+        etaPanel.appendChild(etaCenter);
+
+        const destBlock = el("div", "er-dest-block");
+        destBlock.appendChild(el("div", "er-dest-name", p.destination_hospital || "Unknown hospital"));
+        destBlock.appendChild(
+          el("div", "er-toi-badge", "Time of injury: " + formatInjuryTime(p.time_of_injury_iso))
+        );
+        const receiptLine = el("div", "er-dest-meta tabular");
+        appendJoined(receiptLine, [
+          "Packet received: " + formatIstTime(p.received_at_utc),
+          p.packet_id || "MIST",
+        ]);
+        destBlock.appendChild(receiptLine);
+        etaPanel.appendChild(destBlock);
+        erRoot.appendChild(etaPanel);
+
+        // Right Details Column
+        const detailPanel = el("section", "er-detail-panel");
+        detailPanel.setAttribute("aria-label", "MIST pre-arrival details");
+
+        detailPanel.appendChild(buildMistRow("M", "Mechanism", p.mechanism, sev, false));
+        detailPanel.appendChild(buildMistRow("I", "Injury", p.injuries, sev, false));
+        detailPanel.appendChild(buildMistRow("S", "Signs", p.signs, sev, true));
+        detailPanel.appendChild(buildMistRow("T", "Treatment", p.treatment_given, sev, false));
+
+        // Optional fields rendered ONLY if present in API response
+        const optPills = buildOptionalPills(p);
+        if (optPills.length > 0) {
+          const optGrid = el("div", "optional-grid");
+          optPills.forEach(function (txt) {
+            optGrid.appendChild(el("span", "optional-pill", txt));
+          });
+          detailPanel.appendChild(optGrid);
+        }
+
+        // ER Prep Checklist
+        const prepSection = el("div", "prep-section");
+        prepSection.appendChild(el("div", "prep-label", "Prepare now"));
+        const prepList = el("div", "prep-list");
+        const checklist = Array.isArray(p.er_prep_checklist) ? p.er_prep_checklist : [];
+        if (checklist.length === 0) {
+          prepList.appendChild(el("span", "prep-chip", "Standard trauma bay readiness"));
+        } else {
+          checklist.forEach(function (item) {
+            prepList.appendChild(el("span", "prep-chip", item));
+          });
+        }
+        prepSection.appendChild(prepList);
+        detailPanel.appendChild(prepSection);
+
+        // Older packets list
+        const older = packets.slice(1);
+        if (older.length > 0) {
+          const olderSection = el("section", "older-section");
+          olderSection.appendChild(el("h2", "older-heading", "Earlier packets (" + older.length + ")"));
+          const olderList = el("div", "older-list");
+          older.forEach(function (op) {
+            const card = el("div", "older-card");
+            const top = el("div", "older-top tabular");
+            const left = el("span", "");
+            appendJoined(left, [
+              op.packet_id || "MIST",
+              (op.destination_hospital || "") + " (" + op.severity + ")",
+            ]);
+            const right = el("span", "");
+            appendJoined(right, [
+              op.eta_min + " min drive",
+              "received " + formatIstTime(op.received_at_utc),
+            ]);
+            top.appendChild(left);
+            top.appendChild(right);
+            card.appendChild(top);
+
+            const meta = el("div", "older-meta");
+            appendJoined(meta, [
+              "M: " + op.mechanism,
+              "I: " + op.injuries,
+              "S: " + op.signs,
+              "T: " + op.treatment_given,
+            ]);
+            card.appendChild(meta);
+            olderList.appendChild(card);
+          });
+          olderSection.appendChild(olderList);
+          detailPanel.appendChild(olderSection);
+        }
+
+        erRoot.appendChild(detailPanel);
+      }
+
+      async function pollMist() {
+        try {
+          const res = await fetch(API_BASE + "/api/mist", { cache: "no-store" });
+          if (!res.ok) throw new Error("HTTP " + res.status);
+          const data = await res.json();
+          showApiError("");
+          const packets = Array.isArray(data.packets) ? data.packets : [];
+          const sig = JSON.stringify(packets.map(function (pk) { return pk.packet_id + ":" + pk.received_at_utc; }));
+          if (sig !== lastSignature) {
+            lastSignature = sig;
+            renderPackets(packets);
+          }
+        } catch (err) {
+          showApiError("Dispatch backend unreachable at " + API_BASE + ". Retrying every 2 seconds…");
+        }
+      }
+
+      pollMist();
+      setInterval(pollMist, 2000);
+      setInterval(updateCountdown, 1000);
+    })();
+  </script>
+</body>
+</html>
