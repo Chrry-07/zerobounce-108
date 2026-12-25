@@ -11,7 +11,7 @@ NOTES = {
     "AIIMS Bhubaneswar": "Night CT staffing not confirmed.",
     "SCB Medical College Cuttack": "CALL FIRST: Trauma ICU relocated after March 2026 fire.",
     "Capital Hospital Bhubaneswar": "Stabilisation only: no confirmed neurosurgery or neuro ICU.",
-    "Ashwini Hospital Cuttack": "CALL FIRST: PM-JAY, night CT and map pin not confirmed.",
+    "Ashwini Hospital Cuttack": "CALL FIRST: PM-JAY and night CT not confirmed.",
 }
 
 

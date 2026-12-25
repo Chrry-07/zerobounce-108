@@ -93,6 +93,8 @@ def warnings_for_hospital(name: str, verified: str) -> list[str]:
 
 def effective_capability(h_idx: int, severity: str, shift_i: int) -> tuple[float, float, str]:
     tier = HOS.loc[h_idx, "tier"]
+    if HOS.loc[h_idx, "verified"] == "partial" and severity != "mild":
+        tier = "DH"
     prior = PRIOR[severity][tier][shift_i]
     hb = HEARTBEATS.get(h_idx)
     if not hb:
@@ -141,7 +143,7 @@ def compute_route(lat: float, lon: float, severity: str, shift: str, allowed: se
                 "bounce_prob": round(p_bounce, 3),
                 "confidence_c": round(conf_c, 2),
                 "expected_definitive_min": round(expected_min, 1),
-                "call_ahead_flag": bool(conf_c < 0.5 and tier not in ("L1",)),
+                "call_ahead_flag": bool(conf_c < 0.5),
                 "status_note": note,
                 "facility_warnings": warnings_for_hospital(r["name"], verified),
             }
