@@ -228,7 +228,7 @@ textarea:focus-visible {
   min-height: 0;
 }
 
-/* ---------- Vitals Column (Left) — tightened to prevent clipping ---------- */
+/* ---------- Vitals Column (Left) ---------- */
 .vitals-panel {
   background: var(--bg-panel);
   border-right: 1px solid var(--border);
@@ -267,114 +267,63 @@ textarea:focus-visible {
   color: #ffffff;
 }
 
-.vitals-grid {
+.scenario-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 8px;
 }
 
-.vital-tile {
-  background: var(--bg-tile);
-  border: 1px solid var(--border-light);
-  border-radius: 8px;
-  padding: 8px 9px;
+.scenario-grid .chip {
+  min-height: 60px;
+  font-size: 15px;
+  font-weight: 700;
+  border-width: 2px;
+}
+
+#vitalsGrid {
   display: flex;
   flex-direction: column;
+  gap: 8px;
+}
+
+.range-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
   gap: 6px;
+  margin: 4px 0;
 }
 
-.vital-tile--unmeasured {
-  border-color: var(--warn-border);
-  background: #fff8e8;
-}
-
-.vital-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px;
-}
-
-.vital-label {
-  font-size: 0.78rem;
-  font-weight: 700;
-  color: var(--text-muted);
-  white-space: nowrap;
-}
-
-.vital-flag {
-  font-size: 0.68rem;
-  font-weight: 700;
-  color: var(--unverified);
-  white-space: nowrap;
-}
-
-.vital-value {
-  font-size: 1.85rem;
-  font-weight: 800;
-  line-height: 1;
-  color: var(--text);
-  min-height: 28px;
-  display: flex;
-  align-items: center;
-}
-
-.vital-tile--unmeasured .vital-value {
-  font-size: 0.94rem;
-  font-weight: 700;
-  color: var(--unverified);
-}
-
-.stepper-row {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 5px;
-}
-
-.stepper-btn {
+.chip {
   min-height: 44px;
-  min-width: 44px;
-  border: 1px solid var(--border);
+  padding: 6px 12px;
+  border: 1px solid #9aa5b1;
   border-radius: 6px;
   background: #ffffff;
-  color: var(--text);
-  font-size: 1.3rem;
-  font-weight: 700;
-  line-height: 1;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  color: #111c28;
+  font: 600 14px var(--font);
+  cursor: pointer;
+  flex: 1 1 auto;
 }
 
-.stepper-btn:hover {
+.chip:hover {
   border-color: var(--topbar);
-  background: #edf1f4;
 }
 
-.stepper-btn:active {
-  background: #dde4ea;
+.chip--on {
+  background: #111c28;
+  border-color: #111c28;
+  color: #ffffff;
 }
 
-.na-btn {
-  min-height: 36px;
+.chip--mic {
   width: 100%;
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  background: #ffffff;
-  color: var(--text);
-  font-size: 0.77rem;
-  font-weight: 700;
-  padding: 5px 6px;
-}
-
-.na-btn:hover {
-  border-color: var(--topbar);
-}
-
-.na-btn--active {
-  background: var(--warn-bg);
-  border-color: var(--warn-border);
-  color: var(--unverified);
+  margin-bottom: 8px;
 }
 
 .toggle-btn {
@@ -411,7 +360,7 @@ textarea:focus-visible {
   font-size: 0.78rem;
   font-weight: 600;
   color: var(--text-muted);
-  margin-top: -4px;
+  margin-top: -2px;
 }
 
 .btn {
@@ -453,7 +402,6 @@ textarea:focus-visible {
   background: var(--primary-hover);
 }
 
-/* Distinct action button for ER reports: not available */
 .btn--action-warn {
   background: var(--danger-tint);
   border: 2px solid var(--danger);
@@ -688,6 +636,39 @@ textarea:focus-visible {
   margin: 4px 0 2px;
 }
 
+.alert-card {
+  border: 2px solid var(--danger);
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  background: #fdeaea;
+  color: #7c1810;
+  font-weight: 800;
+  font-size: 0.88rem;
+  line-height: 1.4;
+}
+
+.plan-card {
+  border: 2px solid #b45309;
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  background: #fff7e6;
+  color: #111c28;
+  line-height: 1.5;
+}
+
+.trace-card {
+  border: 1px solid #96b8e3;
+  border-radius: 8px;
+  padding: 9px 11px;
+  margin-bottom: 10px;
+  background: #edf3fa;
+  color: var(--text);
+  font-size: 0.86rem;
+  line-height: 1.45;
+}
+
 .warning-stack {
   display: flex;
   flex-direction: column;
@@ -730,6 +711,7 @@ textarea:focus-visible {
   font-size: 0.84rem;
   font-weight: 700;
   color: #093566;
+  overflow-wrap: anywhere;
 }
 
 .status-note[hidden] {
