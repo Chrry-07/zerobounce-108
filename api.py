@@ -100,6 +100,8 @@ def effective_capability(h_idx: int, severity: str, shift_i: int) -> tuple[float
     age = age_now(hb)
     c = 0.5 ** (age / HALF_LIFE_H)
     p_cap = c * hb["reported_capable"] + (1.0 - c) * prior
+    if tier not in ("L1", "L2"):
+        p_cap = min(p_cap, prior)  # "ready" heartbeat cannot upgrade a non-trauma facility
     note = f"Heartbeat {'OPEN' if hb['reported_capable'] else 'DOWN'} ({age:.1f}h ago, c={c:.2f})"
     return p_cap, c, note
 
@@ -107,6 +109,11 @@ def effective_capability(h_idx: int, severity: str, shift_i: int) -> tuple[float
 def compute_route(lat: float, lon: float, severity: str, shift: str) -> dict:
     dists = haversine_km(lat, lon, PTS["lat"].values, PTS["lon"].values)
     pt_idx = int(np.argmin(dists))
+    if float(dists[pt_idx]) > 5.0:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Location is {dists[pt_idx]:.1f} km from the NH-16 Khordha-Bhadrak corridor (max 5.0 km supported in this PoC).",
+        )
     snap_km = float(PTS.loc[pt_idx, "km_marker"])
     shift_i = 0 if shift == "day" else 1
 
