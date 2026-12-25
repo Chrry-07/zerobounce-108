@@ -1,0 +1,1167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ZeroBounce 108 — Dispatch Console</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="emt-shell">
+    <header class="topbar">
+      <div class="topbar-left" id="topbarSummary">
+        <a class="brand" href="index.html">ZeroBounce 108</a>
+        <span class="sep" aria-hidden="true">·</span>
+        <span class="severity-tag" id="severityTag">Ready</span>
+        <span class="sep" aria-hidden="true">·</span>
+        <span class="topbar-item tabular">DEMO-001</span>
+        <span class="sep" aria-hidden="true">·</span>
+        <span class="topbar-item tabular" id="elapsedText">00:00</span>
+        <span class="sep" aria-hidden="true">·</span>
+        <span class="topbar-item" id="shiftText">Night</span>
+      </div>
+      <nav class="topbar-nav" aria-label="Primary">
+        <a class="nav-link nav-link--active" href="index.html">Dispatch</a>
+        <a class="nav-link" href="er.html">ER screen</a>
+        <a class="nav-link" href="http://127.0.0.1:8000/maps/gap_map.html">Gap map</a>
+      </nav>
+    </header>
+
+    <div class="api-banner api-banner--error" id="apiBanner" role="alert" hidden>
+      <span id="apiBannerText"></span>
+    </div>
+
+    <main class="emt-main">
+      <!-- Left Column: Vitals & Crash Input -->
+      <section class="vitals-panel" aria-label="Patient vitals and crash point">
+        <div class="segmented" role="group" aria-label="Shift">
+          <button type="button" class="seg-btn" id="shiftDay" aria-pressed="false">Day</button>
+          <button type="button" class="seg-btn seg-btn--active" id="shiftNight" aria-pressed="true">Night</button>
+        </div>
+
+        <div class="vitals-grid" id="vitalsGrid"></div>
+
+        <button type="button" class="toggle-btn" id="pupilsBtn" aria-pressed="false">Unequal pupils: No</button>
+        <button type="button" class="toggle-btn" id="majorBtn" aria-pressed="false">Major injury: No</button>
+
+        <div class="field-caption">Crash point (or click map)</div>
+        <div class="segmented" role="group" aria-label="Crash point presets">
+          <button type="button" class="seg-btn seg-btn--active" id="presetTangi" aria-pressed="true">Tangi</button>
+          <button type="button" class="seg-btn" id="presetChandikhol" aria-pressed="false">Chandikhol</button>
+        </div>
+        <div class="coords-readout tabular" id="coordsReadout">20.5617, 85.9859</div>
+
+        <button type="button" class="btn btn--dark" id="findBtn">Find hospital</button>
+      </section>
+
+      <!-- Center Column: Map -->
+      <section class="map-panel" aria-label="NH-16 corridor map">
+        <div id="map"></div>
+        <div class="map-footnote" id="mapFootnote" hidden></div>
+      </section>
+
+      <!-- Right Column: Recommendation -->
+      <section class="rec-panel" aria-label="Hospital recommendation">
+        <div class="status-note" id="actionNote" role="status" hidden></div>
+        <div id="recContent">
+          <div class="empty-rec">Waiting for route calculation from server…</div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- MIST Pre-Arrival Modal -->
+  <div class="modal-backdrop" id="mistModal" role="dialog" aria-modal="true" aria-labelledby="mistModalTitle" hidden>
+    <div class="modal-card">
+      <div>
+        <h2 class="modal-title" id="mistModalTitle">Send MIST to ER</h2>
+        <p class="modal-sub" id="mistModalSub"></p>
+      </div>
+
+      <div class="payload-notice" id="mistPayloadNotice" hidden></div>
+
+      <form id="mistForm" novalidate>
+        <div class="form-field">
+          <label for="mistMechanism">Mechanism (M)</label>
+          <input id="mistMechanism" type="text" required placeholder="e.g. Two-wheeler vs truck">
+        </div>
+        <div class="form-field">
+          <label for="mistInjuries">Injuries (I)</label>
+          <input id="mistInjuries" type="text" required placeholder="e.g. Suspected head injury">
+        </div>
+        <div class="form-field">
+          <label for="mistSigns">Signs (S)</label>
+          <input id="mistSigns" type="text" required placeholder="e.g. GCS 9 · BP 110 · RR 18 · SpO₂ 96%">
+        </div>
+        <div class="form-field">
+          <label for="mistTreatment">Treatment given (T)</label>
+          <input id="mistTreatment" type="text" required placeholder="e.g. Oxygen, neck support">
+        </div>
+        <div class="form-field">
+          <label for="mistTimeOfInjury">Time of injury (optional ISO, blank = Not recorded)</label>
+          <input id="mistTimeOfInjury" type="text" placeholder="e.g. 2026-12-25T11:30:00+05:30">
+        </div>
+
+        <div class="form-error" id="mistError" role="alert" hidden></div>
+
+        <div class="modal-actions">
+          <button type="button" class="btn btn--outline" id="mistCancelBtn">Cancel</button>
+          <button type="submit" class="btn btn--primary" id="mistSubmitBtn">Send to ER</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Reset Confirmation Dialog -->
+  <div class="modal-backdrop" id="resetModal" role="dialog" aria-modal="true" aria-labelledby="resetModalTitle" hidden>
+    <div class="modal-card modal-card--sm">
+      <div>
+        <h2 class="modal-title" id="resetModalTitle">Reset ER availability reports?</h2>
+        <p class="modal-sub">This clears all "not available" overrides and recalculates the recommended hospital.</p>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn--outline" id="resetCancelBtn">Cancel</button>
+        <button type="button" class="btn btn--danger" id="resetConfirmBtn">Reset all</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script>
+    (function () {
+      "use strict";
+
+      const API_BASE = "http://127.0.0.1:8000";
+      const PRESETS = {
+        tangi: { label: "Tangi", lat: 20.5617, lon: 85.9859 },
+        chandikhol: { label: "Chandikhol", lat: 20.703, lon: 86.113 },
+      };
+
+      const VITAL_DEFS = [
+        { key: "gcs", label: "GCS (3–15)", shortLabel: "GCS", min: 3, max: 15, step: 1, defaultVal: 9 },
+        { key: "sbp", label: "Systolic BP", shortLabel: "BP", min: 0, max: 300, step: 5, defaultVal: 110 },
+        { key: "rr", label: "Breaths / min", shortLabel: "RR", min: 0, max: 80, step: 1, defaultVal: 18 },
+        { key: "spo2", label: "SpO₂ %", shortLabel: "SpO₂", min: 0, max: 100, step: 1, defaultVal: 96 },
+      ];
+
+      const state = {
+        shift: "night",
+        vitals: { gcs: 9, sbp: 110, rr: 18, spo2: 96 },
+        lastMeasured: { gcs: 9, sbp: 110, rr: 18, spo2: 96 },
+        editedVitals: { gcs: false, sbp: false, rr: false, spo2: false },
+        unequal_pupils: false,
+        major_injury: false,
+        lat: PRESETS.tangi.lat,
+        lon: PRESETS.tangi.lon,
+        activePreset: "tangi",
+        timerStartedAt: null,
+        timerInterval: null,
+        hospitals: [],
+        corridor: [],
+        lastResponse: null,
+        routeAnimFrame: null,
+        routeSeq: 0,
+        tileErrors: 0,
+        tileLoaded: 0,
+      };
+
+      // DOM refs
+      const severityTag = document.getElementById("severityTag");
+      const elapsedText = document.getElementById("elapsedText");
+      const shiftText = document.getElementById("shiftText");
+      const apiBanner = document.getElementById("apiBanner");
+      const apiBannerText = document.getElementById("apiBannerText");
+      const shiftDayBtn = document.getElementById("shiftDay");
+      const shiftNightBtn = document.getElementById("shiftNight");
+      const vitalsGrid = document.getElementById("vitalsGrid");
+      const pupilsBtn = document.getElementById("pupilsBtn");
+      const majorBtn = document.getElementById("majorBtn");
+      const presetTangiBtn = document.getElementById("presetTangi");
+      const presetChandikholBtn = document.getElementById("presetChandikhol");
+      const coordsReadout = document.getElementById("coordsReadout");
+      const findBtn = document.getElementById("findBtn");
+      const mapFootnote = document.getElementById("mapFootnote");
+      const actionNote = document.getElementById("actionNote");
+      const recContent = document.getElementById("recContent");
+
+      const mistModal = document.getElementById("mistModal");
+      const mistModalSub = document.getElementById("mistModalSub");
+      const mistPayloadNotice = document.getElementById("mistPayloadNotice");
+      const mistForm = document.getElementById("mistForm");
+      const mistMechanism = document.getElementById("mistMechanism");
+      const mistInjuries = document.getElementById("mistInjuries");
+      const mistSigns = document.getElementById("mistSigns");
+      const mistTreatment = document.getElementById("mistTreatment");
+      const mistTimeOfInjury = document.getElementById("mistTimeOfInjury");
+      const mistError = document.getElementById("mistError");
+      const mistCancelBtn = document.getElementById("mistCancelBtn");
+      const mistSubmitBtn = document.getElementById("mistSubmitBtn");
+
+      const resetModal = document.getElementById("resetModal");
+      const resetCancelBtn = document.getElementById("resetCancelBtn");
+      const resetConfirmBtn = document.getElementById("resetConfirmBtn");
+
+      // Safe DOM helpers
+      function el(tag, className, text) {
+        const node = document.createElement(tag);
+        if (className) node.className = className;
+        if (text !== undefined && text !== null) node.textContent = String(text);
+        return node;
+      }
+
+      function appendSep(parent) {
+        const s = el("span", "sep", "·");
+        s.setAttribute("aria-hidden", "true");
+        parent.appendChild(s);
+      }
+
+      function appendJoined(parent, parts) {
+        parts.forEach(function (part, idx) {
+          if (idx > 0) appendSep(parent);
+          parent.appendChild(document.createTextNode(String(part)));
+        });
+      }
+
+      function cleanHospitalDisplay(name) {
+        return String(name || "").replace(/,\s*/g, " ");
+      }
+
+      function showApiError(message) {
+        if (!message) {
+          apiBanner.hidden = true;
+          apiBannerText.textContent = "";
+          return;
+        }
+        apiBannerText.textContent = message;
+        apiBanner.hidden = false;
+      }
+
+      function showActionNote(message) {
+        if (!message) {
+          actionNote.hidden = true;
+          actionNote.textContent = "";
+          return;
+        }
+        actionNote.textContent = message;
+        actionNote.hidden = false;
+      }
+
+      // ---------- Elapsed Timer ----------
+      function startElapsedTimer() {
+        if (state.timerStartedAt !== null) return;
+        state.timerStartedAt = Date.now();
+        updateElapsedDisplay();
+        state.timerInterval = setInterval(updateElapsedDisplay, 1000);
+      }
+
+      function updateElapsedDisplay() {
+        if (state.timerStartedAt === null) return;
+        const sec = Math.floor((Date.now() - state.timerStartedAt) / 1000);
+        const mm = String(Math.floor(sec / 60)).padStart(2, "0");
+        const ss = String(sec % 60).padStart(2, "0");
+        elapsedText.textContent = mm + ":" + ss;
+      }
+
+      // ---------- Controls ----------
+      function renderShift() {
+        const isDay = state.shift === "day";
+        shiftDayBtn.classList.toggle("seg-btn--active", isDay);
+        shiftDayBtn.setAttribute("aria-pressed", String(isDay));
+        shiftNightBtn.classList.toggle("seg-btn--active", !isDay);
+        shiftNightBtn.setAttribute("aria-pressed", String(!isDay));
+        shiftText.textContent = isDay ? "Day" : "Night";
+      }
+
+      function renderVitals() {
+        vitalsGrid.replaceChildren();
+        VITAL_DEFS.forEach(function (def) {
+          const val = state.vitals[def.key];
+          const isNull = val === null;
+          const isDefault = !isNull && !state.editedVitals[def.key];
+          const tile = el("div", "vital-tile" + (isNull ? " vital-tile--unmeasured" : ""));
+
+          const header = el("div", "vital-header");
+          header.appendChild(el("span", "vital-label", def.label));
+          if (isDefault) {
+            header.appendChild(el("span", "vital-flag", "demo"));
+          }
+          tile.appendChild(header);
+
+          const valueEl = el("div", "vital-value tabular", isNull ? "Not measured" : String(val));
+          tile.appendChild(valueEl);
+
+          const row = el("div", "stepper-row");
+          const minusBtn = el("button", "stepper-btn", "−");
+          minusBtn.type = "button";
+          minusBtn.setAttribute("aria-label", "Decrease " + def.label);
+          minusBtn.addEventListener("click", function () {
+            const base = state.vitals[def.key] === null ? state.lastMeasured[def.key] : state.vitals[def.key];
+            const next = Math.max(def.min, base - def.step);
+            state.vitals[def.key] = next;
+            state.lastMeasured[def.key] = next;
+            state.editedVitals[def.key] = true;
+            renderVitals();
+          });
+
+          const plusBtn = el("button", "stepper-btn", "+");
+          plusBtn.type = "button";
+          plusBtn.setAttribute("aria-label", "Increase " + def.label);
+          plusBtn.addEventListener("click", function () {
+            const base = state.vitals[def.key] === null ? state.lastMeasured[def.key] : state.vitals[def.key];
+            const next = Math.min(def.max, base + def.step);
+            state.vitals[def.key] = next;
+            state.lastMeasured[def.key] = next;
+            state.editedVitals[def.key] = true;
+            renderVitals();
+          });
+
+          row.appendChild(minusBtn);
+          row.appendChild(plusBtn);
+          tile.appendChild(row);
+
+          const naBtn = el("button", "na-btn" + (isNull ? " na-btn--active" : ""), isNull ? "Restore value" : "Not measured");
+          naBtn.type = "button";
+          naBtn.setAttribute("aria-pressed", String(isNull));
+          naBtn.addEventListener("click", function () {
+            if (state.vitals[def.key] === null) {
+              state.vitals[def.key] = state.lastMeasured[def.key];
+            } else {
+              state.lastMeasured[def.key] = state.vitals[def.key];
+              state.vitals[def.key] = null;
+            }
+            state.editedVitals[def.key] = true;
+            renderVitals();
+          });
+          tile.appendChild(naBtn);
+
+          vitalsGrid.appendChild(tile);
+        });
+      }
+
+      function renderToggles() {
+        pupilsBtn.textContent = "Unequal pupils: " + (state.unequal_pupils ? "Yes" : "No");
+        pupilsBtn.classList.toggle("toggle-btn--active", state.unequal_pupils);
+        pupilsBtn.setAttribute("aria-pressed", String(state.unequal_pupils));
+
+        majorBtn.textContent = "Major injury: " + (state.major_injury ? "Yes" : "No");
+        majorBtn.classList.toggle("toggle-btn--active", state.major_injury);
+        majorBtn.setAttribute("aria-pressed", String(state.major_injury));
+      }
+
+      function renderPresetState() {
+        const isTangi = state.activePreset === "tangi";
+        const isChandikhol = state.activePreset === "chandikhol";
+        presetTangiBtn.classList.toggle("seg-btn--active", isTangi);
+        presetTangiBtn.setAttribute("aria-pressed", String(isTangi));
+        presetChandikholBtn.classList.toggle("seg-btn--active", isChandikhol);
+        presetChandikholBtn.setAttribute("aria-pressed", String(isChandikhol));
+        coordsReadout.textContent = state.lat.toFixed(4) + ", " + state.lon.toFixed(4) + (state.activePreset ? "" : " (map click)");
+      }
+
+      // ---------- CSV Parser ----------
+      function parseCorridorCsv(text) {
+        const lines = text.trim().split(/\r?\n/);
+        if (lines.length < 2) return [];
+        const headers = lines[0].split(",").map(function (h) { return h.trim(); });
+        const latIdx = headers.indexOf("lat");
+        const lonIdx = headers.indexOf("lon");
+        const kmIdx = headers.indexOf("km_marker");
+        if (latIdx === -1 || lonIdx === -1) return [];
+        const pts = [];
+        for (let i = 1; i < lines.length; i++) {
+          const line = lines[i].trim();
+          if (!line) continue;
+          const cols = line.split(",");
+          const lat = parseFloat(cols[latIdx]);
+          const lon = parseFloat(cols[lonIdx]);
+          const km = kmIdx >= 0 ? parseFloat(cols[kmIdx]) : i * 2;
+          if (!Number.isNaN(lat) && !Number.isNaN(lon)) {
+            pts.push({ lat: lat, lon: lon, km: km });
+          }
+        }
+        return pts;
+      }
+
+      // ---------- Distance Helper ----------
+      function distSq(lat1, lon1, lat2, lon2) {
+        const dLat = lat2 - lat1;
+        const dLon = (lon2 - lon1) * Math.cos((lat1 * Math.PI) / 180);
+        return dLat * dLat + dLon * dLon;
+      }
+
+      function nearestCorridorIndex(lat, lon) {
+        if (!state.corridor.length) return 0;
+        let bestIdx = 0;
+        let bestD = Infinity;
+        for (let i = 0; i < state.corridor.length; i++) {
+          const d = distSq(lat, lon, state.corridor[i].lat, state.corridor[i].lon);
+          if (d < bestD) {
+            bestD = d;
+            bestIdx = i;
+          }
+        }
+        return bestIdx;
+      }
+
+      // ---------- Leaflet Map ----------
+      const map = L.map("map", {
+        zoomControl: true,
+        attributionControl: true,
+      }).setView([20.47, 85.92], 10);
+
+      // Optional: paste a free key from carto.com/basemaps/apikey to load CARTO Positron directly.
+      // Without a key, basemaps.cartocdn.com returns "API KEY REQUIRED", so we default to
+      // keyless OpenStreetMap tiles styled with a muted Positron-like grayscale filter.
+      const CARTO_API_KEY = "";
+      const tileUrl = CARTO_API_KEY
+        ? "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png?key=" + encodeURIComponent(CARTO_API_KEY)
+        : "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+      const tileAttr = CARTO_API_KEY
+        ? '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>'
+        : '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
+
+      const tileLayer = L.tileLayer(tileUrl, {
+        attribution: tileAttr,
+        maxZoom: 18,
+      }).addTo(map);
+
+      if (!CARTO_API_KEY && map.getPane("tilePane")) {
+        map.getPane("tilePane").classList.add("tiles-muted");
+      }
+
+      tileLayer.on("tileload", function () {
+        state.tileLoaded += 1;
+        if (state.tileLoaded === 1) {
+          mapFootnote.hidden = true;
+          mapFootnote.textContent = "";
+        }
+      });
+
+      tileLayer.on("tileerror", function () {
+        state.tileErrors += 1;
+        if (state.tileLoaded === 0 && state.tileErrors >= 2) {
+          mapFootnote.hidden = false;
+          mapFootnote.textContent = "Map tiles unavailable · showing NH-16 corridor data";
+        }
+      });
+
+      const corridorLayer = L.layerGroup().addTo(map);
+      const hospitalsLayer = L.layerGroup().addTo(map);
+      const routeLayer = L.layerGroup().addTo(map);
+      const markersLayer = L.layerGroup().addTo(map);
+      const labelsLayer = L.layerGroup().addTo(map);
+
+      map.on("click", function (ev) {
+        state.lat = Number(ev.latlng.lat.toFixed(4));
+        state.lon = Number(ev.latlng.lng.toFixed(4));
+        state.activePreset = null;
+        renderPresetState();
+        updateCrashOnlyMarker();
+      });
+
+      function makeLabelIcon(title, subParts, boxVariant, posClass) {
+        const wrapper = document.createElement("div");
+        const box = el("div", "map-label-box " + boxVariant + " " + posClass);
+        box.appendChild(el("span", "map-label-title", title));
+        if (subParts && subParts.length) {
+          const subEl = el("span", "map-label-sub tabular");
+          appendJoined(subEl, subParts);
+          box.appendChild(subEl);
+        }
+        wrapper.appendChild(box);
+        return L.divIcon({
+          className: "map-label-marker",
+          html: wrapper,
+          iconSize: [0, 0],
+          iconAnchor: [0, 0],
+        });
+      }
+
+      function makeApproxLinkIcon() {
+        const wrapper = document.createElement("div");
+        wrapper.appendChild(el("span", "approx-link-tag", "Approx. link"));
+        return L.divIcon({
+          className: "map-label-marker",
+          html: wrapper,
+          iconSize: [0, 0],
+          iconAnchor: [0, 0],
+        });
+      }
+
+      function drawCorridor() {
+        corridorLayer.clearLayers();
+        if (state.corridor.length < 2) return;
+        const latlngs = state.corridor.map(function (p) { return [p.lat, p.lon]; });
+        L.polyline(latlngs, {
+          color: "#73808a",
+          weight: 3.5,
+          opacity: 0.9,
+        }).addTo(corridorLayer);
+      }
+
+      function drawAllHospitals() {
+        hospitalsLayer.clearLayers();
+        state.hospitals.forEach(function (h) {
+          L.circleMarker([h.lat, h.lon], {
+            radius: 3.5,
+            color: "#5f6c76",
+            fillColor: "#5f6c76",
+            fillOpacity: 0.9,
+            weight: 1,
+          }).bindTooltip(h.name + " (" + h.tier + ")").addTo(hospitalsLayer);
+        });
+      }
+
+      function updateCrashOnlyMarker() {
+        markersLayer.clearLayers();
+        labelsLayer.clearLayers();
+        L.circleMarker([state.lat, state.lon], {
+          radius: 7,
+          color: "#c4281c",
+          fillColor: "#c4281c",
+          fillOpacity: 1,
+          weight: 2,
+        }).addTo(markersLayer);
+        L.marker([state.lat, state.lon], {
+          icon: makeLabelIcon("Crash point", ["on NH-16"], "map-label-box--crash", "map-label-pos--top-right"),
+          interactive: false,
+          zIndexOffset: 700,
+        }).addTo(labelsLayer);
+      }
+
+      function pickLabelPos(h, rec, isAshwini, isAiims, isNearest) {
+        if (isAshwini) return "map-label-pos--left-below";
+        if (isAiims) return "map-label-pos--right";
+        if (isNearest && (!rec || h.hospital_idx !== rec.hospital_idx)) {
+          return "map-label-pos--bottom-right";
+        }
+        return "map-label-pos--right";
+      }
+
+      function animateHighwaySegment(points, onComplete) {
+        if (state.routeAnimFrame !== null) {
+          cancelAnimationFrame(state.routeAnimFrame);
+          state.routeAnimFrame = null;
+        }
+        const line = L.polyline([points[0]], {
+          color: "#0057b8",
+          weight: 5,
+          opacity: 1,
+        }).addTo(routeLayer);
+
+        if (points.length <= 2) {
+          line.setLatLngs(points);
+          if (onComplete) onComplete();
+          return;
+        }
+
+        const duration = 500;
+        const start = performance.now();
+        function frame(now) {
+          const t = Math.min(1, (now - start) / duration);
+          const count = Math.max(2, Math.round(t * points.length));
+          line.setLatLngs(points.slice(0, count));
+          if (t < 1) {
+            state.routeAnimFrame = requestAnimationFrame(frame);
+          } else {
+            state.routeAnimFrame = null;
+            if (onComplete) onComplete();
+          }
+        }
+        state.routeAnimFrame = requestAnimationFrame(frame);
+      }
+
+      function drawRouteAndMarkers(data, animate) {
+        if (state.routeAnimFrame !== null) {
+          cancelAnimationFrame(state.routeAnimFrame);
+          state.routeAnimFrame = null;
+        }
+        map.stop();
+        routeLayer.clearLayers();
+        markersLayer.clearLayers();
+        labelsLayer.clearLayers();
+
+        const rec = data.recommendation;
+        const nearest = data.baselines ? data.baselines.nearest_hospital : null;
+
+        if (state.corridor.length >= 2) {
+          const crashIdx = nearestCorridorIndex(state.lat, state.lon);
+          const recIdx = nearestCorridorIndex(rec.lat, rec.lon);
+          const step = recIdx >= crashIdx ? 1 : -1;
+          const segPoints = [];
+          for (let i = crashIdx; step > 0 ? i <= recIdx : i >= recIdx; i += step) {
+            segPoints.push([state.corridor[i].lat, state.corridor[i].lon]);
+          }
+          const snapCrash = state.corridor[crashIdx];
+          const snapRec = state.corridor[recIdx];
+
+          if (distSq(state.lat, state.lon, snapCrash.lat, snapCrash.lon) > 0.000004) {
+            L.polyline([[state.lat, state.lon], [snapCrash.lat, snapCrash.lon]], {
+              color: "#c4281c",
+              weight: 2,
+              dashArray: "4, 5",
+              opacity: 0.75,
+            }).addTo(routeLayer);
+          }
+
+          const addLastLeg = function () {
+            L.polyline([[snapRec.lat, snapRec.lon], [rec.lat, rec.lon]], {
+              color: "#0057b8",
+              weight: 3,
+              dashArray: "6, 6",
+            }).addTo(routeLayer);
+
+            L.circleMarker([snapRec.lat, snapRec.lon], {
+              radius: 5,
+              color: "#0057b8",
+              fillColor: "#ffffff",
+              fillOpacity: 1,
+              weight: 3,
+            }).addTo(routeLayer);
+
+            const midLat = (snapRec.lat + rec.lat) / 2;
+            const midLon = (snapRec.lon + rec.lon) / 2;
+            L.marker([midLat, midLon], {
+              icon: makeApproxLinkIcon(),
+              interactive: false,
+              zIndexOffset: 500,
+            }).addTo(routeLayer);
+          };
+
+          if (animate) {
+            animateHighwaySegment(segPoints, addLastLeg);
+          } else {
+            L.polyline(segPoints, {
+              color: "#0057b8",
+              weight: 5,
+              opacity: 1,
+            }).addTo(routeLayer);
+            addLastLeg();
+          }
+        }
+
+        const labeled = new Map();
+        const addTarget = function (h, role) {
+          if (!h) return;
+          const existing = labeled.get(h.hospital_idx);
+          if (existing) {
+            existing[role] = true;
+          } else {
+            const entry = { h: h, rec: false, nearest: false, aiims: false, ashwini: false };
+            entry[role] = true;
+            labeled.set(h.hospital_idx, entry);
+          }
+        };
+
+        addTarget(rec, "rec");
+        if (nearest) addTarget(nearest, "nearest");
+        state.hospitals.forEach(function (h) {
+          const lower = String(h.name || "").toLowerCase();
+          if (lower.includes("aiims")) addTarget(h, "aiims");
+          if (lower.includes("ashwini")) addTarget(h, "ashwini");
+        });
+
+        const fitPoints = [
+          [state.lat, state.lon],
+          [rec.lat, rec.lon],
+        ];
+
+        labeled.forEach(function (item) {
+          const h = item.h;
+          const isRec = item.rec;
+          const isAshwini = item.ashwini;
+          const isAiims = item.aiims;
+          const isNearest = item.nearest;
+
+          if (isAshwini && distSq(rec.lat, rec.lon, h.lat, h.lon) < 0.015) {
+            fitPoints.push([h.lat, h.lon]);
+          }
+
+          if (isRec) {
+            L.circleMarker([h.lat, h.lon], {
+              radius: 8,
+              color: "#0057b8",
+              fillColor: "#ffffff",
+              fillOpacity: 1,
+              weight: 3.5,
+            }).addTo(markersLayer);
+          } else if (isAiims || isAshwini) {
+            L.circleMarker([h.lat, h.lon], {
+              radius: 7,
+              color: "#101820",
+              fillColor: "#ffffff",
+              fillOpacity: 1,
+              weight: 3,
+            }).addTo(markersLayer);
+          } else if (isNearest) {
+            L.circleMarker([h.lat, h.lon], {
+              radius: 5,
+              color: "#3d4952",
+              fillColor: "#ffffff",
+              fillOpacity: 1,
+              weight: 2,
+            }).addTo(markersLayer);
+          }
+
+          let subParts = [];
+          if (isRec) {
+            subParts = [rec.tier, rec.drive_min + " min drive"];
+          } else if (isNearest) {
+            subParts = ["Nearest", nearest.drive_min + " min drive"];
+          } else {
+            subParts = [h.tier, "verified: " + h.verified];
+          }
+
+          const boxVariant = isRec ? "map-label-box--rec" : "map-label-box--muted";
+          const posClass = pickLabelPos(h, rec, isAshwini, isAiims, isNearest);
+          L.marker([h.lat, h.lon], {
+            icon: makeLabelIcon(cleanHospitalDisplay(h.name), subParts, boxVariant, posClass),
+            interactive: false,
+            zIndexOffset: isRec ? 800 : 600,
+          }).addTo(labelsLayer);
+        });
+
+        L.circleMarker([state.lat, state.lon], {
+          radius: 7.5,
+          color: "#c4281c",
+          fillColor: "#c4281c",
+          fillOpacity: 1,
+          weight: 2,
+        }).addTo(markersLayer);
+
+        L.marker([state.lat, state.lon], {
+          icon: makeLabelIcon("Crash point", ["on NH-16"], "map-label-box--crash", "map-label-pos--top-right"),
+          interactive: false,
+          zIndexOffset: 900,
+        }).addTo(labelsLayer);
+
+        const bounds = L.latLngBounds(fitPoints);
+        const fitOpts = {
+          paddingTopLeft: [185, 65],
+          paddingBottomRight: [215, 65],
+          maxZoom: 12,
+        };
+        if (animate) {
+          map.flyToBounds(bounds, Object.assign({ duration: 0.6 }, fitOpts));
+        } else {
+          map.fitBounds(bounds, fitOpts);
+        }
+      }
+
+      // ---------- Recommendation Panel ----------
+      function renderSeverityTag(data) {
+        severityTag.className = "severity-tag";
+        if (!data) {
+          severityTag.textContent = "Ready";
+          return;
+        }
+        const sev = String(data.severity || "").toUpperCase();
+        severityTag.textContent = sev;
+        if (data.severity === "severe") severityTag.classList.add("severity-tag--severe");
+        else if (data.severity === "moderate") severityTag.classList.add("severity-tag--moderate");
+        else severityTag.classList.add("severity-tag--mild");
+      }
+
+      function addDataRow(container, label, value, isUnverified) {
+        const row = el("div", "data-row");
+        row.appendChild(el("span", "data-row-label", label));
+        row.appendChild(
+          el("span", "data-row-val tabular" + (isUnverified ? " data-row-val--unverified" : ""), value)
+        );
+        container.appendChild(row);
+      }
+
+      function renderRecommendation(data) {
+        recContent.replaceChildren();
+        renderSeverityTag(data);
+
+        const rec = data.recommendation;
+        const nearest = data.baselines.nearest_hospital;
+        const nearestTrauma = data.baselines.nearest_trauma_l1_l2;
+
+        const kicker = el("p", "rec-kicker");
+        appendJoined(kicker, ["Recommended", "EMT decides"]);
+        recContent.appendChild(kicker);
+
+        recContent.appendChild(el("h1", "rec-name", cleanHospitalDisplay(rec.name)));
+
+        const etaRow = el("div", "rec-eta-row");
+        etaRow.appendChild(el("span", "rec-eta-num tabular", String(rec.drive_min)));
+        etaRow.appendChild(el("span", "rec-eta-unit", "min drive"));
+        recContent.appendChild(etaRow);
+
+        // Savings directly underneath drive time
+        const saved = Math.round(Number(data.minutes_saved_vs_nearest || 0));
+        if (saved > 0 && nearest.hospital_idx !== rec.hospital_idx) {
+          recContent.appendChild(
+            el(
+              "p",
+              "rec-savings tabular",
+              saved + " min sooner than " + cleanHospitalDisplay(nearest.name) + " (est.)"
+            )
+          );
+        }
+
+        // Facility warnings (if any) + ONE single non-contradictory trust/confirmation line
+        const warnings = el("div", "warning-stack");
+        if (Array.isArray(rec.facility_warnings)) {
+          rec.facility_warnings.forEach(function (msg) {
+            warnings.appendChild(el("div", "warning-box", msg));
+          });
+        }
+        const trust = el("div", rec.call_ahead_flag ? "trust-line trust-line--warn" : "trust-line");
+        if (rec.call_ahead_flag) {
+          appendJoined(trust, ["No recent ER confirmation", "call before departing"]);
+        } else {
+          trust.textContent = "ER status confirmed recently";
+        }
+        warnings.appendChild(trust);
+        recContent.appendChild(warnings);
+
+        // Clean summary rows (omit duplicate nearest-trauma text)
+        const rows = el("div", "data-rows");
+        const nearestMin = Math.round(Number(nearest.expected_definitive_min));
+        const defMin = Math.round(Number(rec.expected_definitive_min));
+        addDataRow(rows, "Nearest: " + cleanHospitalDisplay(nearest.name), nearestMin + " min est.", false);
+        addDataRow(rows, "Definitive care", "~" + defMin + " min est.", false);
+
+        if (nearestTrauma.hospital_idx !== rec.hospital_idx) {
+          const ntMin = Math.round(Number(nearestTrauma.expected_definitive_min));
+          addDataRow(rows, "Nearest trauma: " + cleanHospitalDisplay(nearestTrauma.name), ntMin + " min est.", false);
+        }
+
+        const verifiedStr = String(rec.verified || "no").toLowerCase();
+        const verRow = el("div", "data-row");
+        verRow.appendChild(el("span", "data-row-label", "Facility tier"));
+        const verVal = el("span", "data-row-val" + (verifiedStr !== "yes" ? " data-row-val--unverified" : ""));
+        appendJoined(verVal, [rec.tier, verifiedStr === "yes" ? "Verified" : "Unverified (" + rec.verified + ")"]);
+        verRow.appendChild(verVal);
+        rows.appendChild(verRow);
+
+        recContent.appendChild(rows);
+
+        // Timeline
+        const timeline = el("div", "timeline tabular");
+        const t1 = el("div", "");
+        appendJoined(t1, ["Now", "at crash point"]);
+        const t2 = el("div", "");
+        appendJoined(t2, ["+" + rec.drive_min + " min", "arrive"]);
+        const t3 = el("div", "");
+        appendJoined(t3, ["~" + defMin + " min", "definitive care (est.)"]);
+        timeline.appendChild(t1);
+        timeline.appendChild(t2);
+        timeline.appendChild(t3);
+        recContent.appendChild(timeline);
+
+        recContent.appendChild(el("p", "model-note", "Est. from corridor model (not live telemetry)"));
+
+        // Action buttons
+        const actions = el("div", "rec-actions");
+
+        const sendMistBtn = el("button", "btn btn--primary", "Send MIST to ER");
+        sendMistBtn.type = "button";
+        sendMistBtn.addEventListener("click", openMistModal);
+        actions.appendChild(sendMistBtn);
+
+        const downBtn = el("button", "btn btn--action-warn", "ER reports: not available");
+        downBtn.type = "button";
+        downBtn.addEventListener("click", function () {
+          markErUnavailable(rec);
+        });
+        actions.appendChild(downBtn);
+
+        const resetBtn = el("button", "btn btn--outline", "Reset");
+        resetBtn.type = "button";
+        resetBtn.addEventListener("click", openResetModal);
+        actions.appendChild(resetBtn);
+
+        recContent.appendChild(actions);
+      }
+
+      // ---------- API Calls ----------
+      async function loadCorridor() {
+        try {
+          const res = await fetch("./corridor_points_2km.csv");
+          if (!res.ok) throw new Error("HTTP " + res.status);
+          const text = await res.text();
+          state.corridor = parseCorridorCsv(text);
+          drawCorridor();
+        } catch (err) {
+          showApiError("Could not load corridor_points_2km.csv. Serve ui/ over HTTP.");
+        }
+      }
+
+      async function loadHospitals() {
+        try {
+          const res = await fetch(API_BASE + "/api/hospitals");
+          if (!res.ok) throw new Error("HTTP " + res.status);
+          const data = await res.json();
+          state.hospitals = Array.isArray(data.hospitals) ? data.hospitals : [];
+          drawAllHospitals();
+        } catch (err) {
+          showApiError("Dispatch backend unreachable at " + API_BASE + ". Ensure the server is running.");
+        }
+      }
+
+      async function fetchRoute(animate) {
+        const mySeq = ++state.routeSeq;
+        findBtn.disabled = true;
+        try {
+          const payload = {
+            lat: state.lat,
+            lon: state.lon,
+            shift: state.shift,
+            gcs: state.vitals.gcs,
+            sbp: state.vitals.sbp,
+            rr: state.vitals.rr,
+            spo2: state.vitals.spo2,
+            unequal_pupils: state.unequal_pupils,
+            major_injury: state.major_injury,
+          };
+          const res = await fetch(API_BASE + "/api/triage-route", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          });
+          if (mySeq !== state.routeSeq) return;
+          if (!res.ok) {
+            let detail = "Request failed (HTTP " + res.status + ")";
+            try {
+              const errData = await res.json();
+              if (errData && errData.detail) detail = String(errData.detail);
+            } catch (_) {}
+            showApiError(detail);
+            return;
+          }
+          const data = await res.json();
+          if (mySeq !== state.routeSeq) return;
+          showApiError("");
+          state.lastResponse = data;
+          renderRecommendation(data);
+          drawRouteAndMarkers(data, Boolean(animate));
+        } catch (err) {
+          if (mySeq !== state.routeSeq) return;
+          showApiError("Dispatch backend unreachable at " + API_BASE + ". Check that the server is running.");
+          recContent.replaceChildren(
+            el("div", "empty-rec", "Unable to reach dispatch server at " + API_BASE + ".")
+          );
+        } finally {
+          if (mySeq === state.routeSeq) findBtn.disabled = false;
+        }
+      }
+
+      async function markErUnavailable(rec) {
+        try {
+          const res = await fetch(API_BASE + "/api/heartbeat", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              hospital_idx: rec.hospital_idx,
+              reported_capable: 0,
+              age_hours: 0,
+            }),
+          });
+          if (!res.ok) throw new Error("HTTP " + res.status);
+          showActionNote("Marked not available: " + cleanHospitalDisplay(rec.name) + ". Rerouted.");
+          await fetchRoute(true);
+        } catch (err) {
+          showApiError("Failed to report ER unavailable.");
+        }
+      }
+
+      async function resetHeartbeats() {
+        try {
+          const res = await fetch(API_BASE + "/api/heartbeat", {
+            method: "DELETE",
+          });
+          if (!res.ok) throw new Error("HTTP " + res.status);
+          closeResetModal();
+          showActionNote("ER reports reset to defaults.");
+          await fetchRoute(true);
+        } catch (err) {
+          closeResetModal();
+          showApiError("Failed to reset ER reports.");
+        }
+      }
+
+      // ---------- Reset Modal ----------
+      function openResetModal() {
+        resetModal.hidden = false;
+        resetCancelBtn.focus();
+      }
+      function closeResetModal() {
+        resetModal.hidden = true;
+      }
+      resetCancelBtn.addEventListener("click", closeResetModal);
+      resetConfirmBtn.addEventListener("click", resetHeartbeats);
+      resetModal.addEventListener("click", function (ev) {
+        if (ev.target === resetModal) closeResetModal();
+      });
+
+      // ---------- MIST Modal ----------
+      function buildCompactSigns() {
+        const parts = [];
+        parts.push("GCS " + (state.vitals.gcs === null ? "N/M" : state.vitals.gcs));
+        parts.push("BP " + (state.vitals.sbp === null ? "N/M" : state.vitals.sbp));
+        parts.push("RR " + (state.vitals.rr === null ? "N/M" : state.vitals.rr));
+        parts.push("SpO₂ " + (state.vitals.spo2 === null ? "N/M" : state.vitals.spo2 + "%"));
+        return parts.join(" · ");
+      }
+
+      function buildVitalFlagsText() {
+        const unmeasured = [];
+        const defaulted = [];
+        VITAL_DEFS.forEach(function (def) {
+          if (state.vitals[def.key] === null) unmeasured.push(def.shortLabel);
+          else if (!state.editedVitals[def.key]) defaulted.push(def.shortLabel);
+        });
+        const msgs = [];
+        if (unmeasured.length) msgs.push("Unmeasured (N/M): " + unmeasured.join(", "));
+        if (defaulted.length) msgs.push("Pre-filled demo defaults (confirm with patient): " + defaulted.join(", "));
+        return msgs;
+      }
+
+      function openMistModal() {
+        if (!state.lastResponse) return;
+        const rec = state.lastResponse.recommendation;
+        mistModalSub.textContent = "";
+        appendJoined(mistModalSub, [
+          cleanHospitalDisplay(rec.name),
+          "ETA " + rec.drive_min + " min",
+          state.lastResponse.severity,
+        ]);
+
+        const flagMsgs = buildVitalFlagsText();
+        mistPayloadNotice.replaceChildren();
+        if (flagMsgs.length) {
+          flagMsgs.forEach(function (m, i) {
+            if (i > 0) mistPayloadNotice.appendChild(el("br"));
+            mistPayloadNotice.appendChild(document.createTextNode(m));
+          });
+          mistPayloadNotice.hidden = false;
+        } else {
+          mistPayloadNotice.hidden = true;
+        }
+
+        mistSigns.value = buildCompactSigns();
+        mistError.hidden = true;
+        mistError.textContent = "";
+        mistModal.hidden = false;
+        mistMechanism.focus();
+      }
+
+      function closeMistModal() {
+        mistModal.hidden = true;
+      }
+
+      mistCancelBtn.addEventListener("click", closeMistModal);
+      mistModal.addEventListener("click", function (ev) {
+        if (ev.target === mistModal) closeMistModal();
+      });
+      document.addEventListener("keydown", function (ev) {
+        if (ev.key === "Escape") {
+          if (!mistModal.hidden) closeMistModal();
+          if (!resetModal.hidden) closeResetModal();
+        }
+      });
+
+      mistForm.addEventListener("submit", async function (ev) {
+        ev.preventDefault();
+        if (!state.lastResponse) return;
+        const mechanism = mistMechanism.value.trim();
+        const injuries = mistInjuries.value.trim();
+        const signs = mistSigns.value.trim();
+        const treatment = mistTreatment.value.trim();
+        const toiRaw = mistTimeOfInjury.value.trim();
+
+        if (!mechanism || !injuries || !signs || !treatment) {
+          mistError.textContent = "Please fill in Mechanism, Injuries, Signs, and Treatment given.";
+          mistError.hidden = false;
+          return;
+        }
+
+        mistSubmitBtn.disabled = true;
+        mistError.hidden = true;
+        try {
+          const rec = state.lastResponse.recommendation;
+          const res = await fetch(API_BASE + "/api/mist", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              hospital_idx: rec.hospital_idx,
+              eta_min: rec.drive_min,
+              severity: state.lastResponse.severity,
+              time_of_injury_iso: toiRaw ? toiRaw : null,
+              mechanism: mechanism,
+              injuries: injuries,
+              signs: signs,
+              treatment_given: treatment,
+            }),
+          });
+          if (!res.ok) throw new Error("HTTP " + res.status);
+          const packet = await res.json();
+          closeMistModal();
+          showActionNote("Sent " + packet.packet_id + " to " + cleanHospitalDisplay(packet.destination_hospital) + ".");
+        } catch (err) {
+          mistError.textContent = "Could not send MIST packet to ER.";
+          mistError.hidden = false;
+        } finally {
+          mistSubmitBtn.disabled = false;
+        }
+      });
+
+      // ---------- Wire Events ----------
+      shiftDayBtn.addEventListener("click", function () {
+        state.shift = "day";
+        renderShift();
+      });
+      shiftNightBtn.addEventListener("click", function () {
+        state.shift = "night";
+        renderShift();
+      });
+      pupilsBtn.addEventListener("click", function () {
+        state.unequal_pupils = !state.unequal_pupils;
+        renderToggles();
+      });
+      majorBtn.addEventListener("click", function () {
+        state.major_injury = !state.major_injury;
+        renderToggles();
+      });
+      presetTangiBtn.addEventListener("click", function () {
+        state.lat = PRESETS.tangi.lat;
+        state.lon = PRESETS.tangi.lon;
+        state.activePreset = "tangi";
+        renderPresetState();
+        updateCrashOnlyMarker();
+      });
+      presetChandikholBtn.addEventListener("click", function () {
+        state.lat = PRESETS.chandikhol.lat;
+        state.lon = PRESETS.chandikhol.lon;
+        state.activePreset = "chandikhol";
+        renderPresetState();
+        updateCrashOnlyMarker();
+      });
+      findBtn.addEventListener("click", function () {
+        startElapsedTimer();
+        showActionNote("");
+        fetchRoute(true);
+      });
+
+      // ---------- Boot ----------
+      renderShift();
+      renderVitals();
+      renderToggles();
+      renderPresetState();
+      updateCrashOnlyMarker();
+
+      Promise.all([loadCorridor(), loadHospitals()]).then(function () {
+        fetchRoute(false);
+      });
+    })();
+  </script>
+</body>
+</html>
