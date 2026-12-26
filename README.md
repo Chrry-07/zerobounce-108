@@ -147,8 +147,8 @@ Once running, open:
 6. **SMS gateway transport not wired yet:** `/api/mist` produces GSM-safe ≤160-char SMS payloads ready for a 2G gateway, but no live telecom SIM/SMS provider is attached in this PoC.
 
 ## 7. Demo and Pitch Links
-* **Demo Video (≤2 min):** `[PASTE PUBLIC GOOGLE DRIVE LINK HERE]`
-* **Pitch Deck (≤10 slides):** `[PASTE PUBLIC GOOGLE DRIVE LINK HERE]`
+* **Demo Video (≤2 min):** `https://drive.google.com/file/d/185bFLfyYYX4idJJZHrlpc3nAD24Ys7Gw/view?usp=drive_link`
+* **Pitch Deck (≤10 slides):** `https://drive.google.com/file/d/15PRP3uyFC-I-9S2v-BgVsyPhzxFJ5Rqt/view?usp=drive_link`
 
 ## 8. Team
 * **Charitha Bhanavath (Member A):** NH-16 corridor extraction & OSRM matrix pipeline (`zerobounce.py`, `config.py`), decay-aware routing & Monte Carlo stress/sensitivity simulations, FastAPI + SQLite backend, lossless 2G SMS encoder & audit log (`api.py`, `test_api.py`), Gap Map & PoC packaging.
